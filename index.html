@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Chinese Checkers Game</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div id="cc-wrap">
+    <div id="cc-controls">
+      <label>Mode: 
+        <select id="ctrl-mode">
+          <option value="pvp">Human vs Human</option>
+          <option value="pvai" selected>Human vs Computer</option>
+        </select>
+      </label>
+      <label>You play: 
+        <select id="ctrl-player">
+          <option value="1" selected>Blue (Player 1)</option>
+          <option value="2">Yellow (Player 2)</option>
+        </select>
+      </label>
+      <label>AI Depth: 
+        <input type="number" id="ctrl-depth" value="3" min="1" max="6" style="width: 40px;">
+      </label>
+      <button id="ctrl-reset">Restart</button>
+    </div>
+    <canvas id="cc-canvas" width="660" height="580"></canvas>
+    <div id="cc-ui">
+      <div id="cc-turn">Player 1's turn</div>
+      <div id="cc-status">Click a piece to select, then click a hole to move</div>
+    </div>
+  </div>
+
+  <script src="board.js"></script>
+  <script src="main.js"></script>
+</body>
+</html>
