@@ -26,14 +26,36 @@ let currentPlayer = 1;
 
 let gameMode = 'pvai';
 let humanPlayer = 1;
-let aiDepth = 2;
+let aiDepth = 4;
+
+// Asset version from this script's own URL (main.js?v=...), forwarded to workers for cache-busting
+const ASSET_VERSION = new URL(document.currentScript.src).searchParams.get('v') || '';
 let lastAiMove = null;
 
-// Spawn worker pool
+// Engine selector (versions from engines/registry.js; default = champion)
+const engineSelect = document.getElementById('ctrl-engine');
+Object.keys(ENGINE_REGISTRY.versions).forEach(v => {
+  const meta = ENGINE_REGISTRY.versions[v];
+  const opt = document.createElement('option');
+  opt.value = v;
+  opt.textContent = v + (v === ENGINE_REGISTRY.champion ? ' (champion)' : ' (' + meta.status + ')');
+  opt.title = meta.description;
+  engineSelect.appendChild(opt);
+});
+engineSelect.value = ENGINE_REGISTRY.champion;
+
+// Worker pool, rebuilt whenever the engine version changes
 const WORKER_COUNT = 4;
-const workers = [];
-for (let i = 0; i < WORKER_COUNT; i++) {
-  workers.push(new Worker('worker.js'));
+let workers = [];
+let workerEngine = null;
+function ensureWorkers(version) {
+  if (workerEngine === version && workers.length) return;
+  workers.forEach(w => w.terminate());
+  workers = [];
+  for (let i = 0; i < WORKER_COUNT; i++) {
+    workers.push(new Worker('worker.js?engine=' + encodeURIComponent(version) + '&v=' + encodeURIComponent(ASSET_VERSION)));
+  }
+  workerEngine = version;
 }
 
 function resetGame() {
@@ -50,7 +72,11 @@ function resetGame() {
   gameMode = document.getElementById('ctrl-mode').value;
   humanPlayer = parseInt(document.getElementById('ctrl-player').value, 10);
   aiDepth = parseInt(document.getElementById('ctrl-depth').value, 10);
-  
+  // Terminating the old pool also discards any search still running for the previous game
+  workers.forEach(w => w.terminate());
+  workers = [];
+  ensureWorkers(engineSelect.value);
+
   turnEl.textContent = `${PLAYERS2[1].name}'s turn`;
   turnEl.style.color = PLAYERS2[1].fill;
   statusEl.textContent = 'Game started. Select a piece.';
@@ -189,14 +215,10 @@ function getHoleAt(px, py) {
   return best;
 }
 
+// Win rule lives in board.js (playerHasWon, anti-spoiling).
 function checkWinner() {
-  let p1InTarget = 0, p2InTarget = 0;
-  for (let i = 0; i < holes.length; i++) {
-    if (holes[i].piece === 1 && holes[i].zone === 1) p1InTarget++;
-    if (holes[i].piece === 2 && holes[i].zone === 4) p2InTarget++;
-  }
-  if (p1InTarget === 10) return 1;
-  if (p2InTarget === 10) return 2;
+  if (playerHasWon(1, holes)) return 1;
+  if (playerHasWon(2, holes)) return 2;
   return null;
 }
 
@@ -204,7 +226,7 @@ function checkAiTurn() {
   if (gameMode === 'pvai' && currentPlayer !== humanPlayer) {
     if (checkWinner()) return;
     
-    statusEl.textContent = 'Computer is thinking (depth ' + aiDepth + ')...';
+    statusEl.textContent = 'Computer (' + workerEngine + ') is thinking (depth ' + aiDepth + ')...';
     draw();
     
     setTimeout(() => {
@@ -252,7 +274,7 @@ function checkAiTurn() {
         pendingWorkers--;
         if (pendingWorkers === 0) {
           const t1 = performance.now();
-          console.log(`Parallel AI (depth ${aiDepth}) evaluated ${totalNodesEvaluated} nodes in ${(t1-t0).toFixed(0)}ms. Best score: ${globalBestScore}`);
+          console.log(`Parallel AI ${workerEngine} (depth ${aiDepth}) evaluated ${totalNodesEvaluated} nodes in ${(t1-t0).toFixed(0)}ms. Best score: ${globalBestScore}`);
           
           // Clear callbacks
           for (let w of workers) w.onmessage = null;
@@ -278,7 +300,6 @@ function checkAiTurn() {
             pieceState: pieceState,
             chunkMoves: chunks[i],
             depth: aiDepth,
-            isMaximizing: isMaximizing,
             player: currentPlayer
           });
         }

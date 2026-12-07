@@ -1,0 +1,100 @@
+# Engine Log
+
+Newest first. One entry per benchmark run. Process: [ENGINE_VERSIONING.md](ENGINE_VERSIONING.md).
+
+| Version | Status | Summary |
+|---|---|---|
+| v3 | **champion** | v2 + anti-spoiling win rule, hole-aware distance to usable target holes |
+| v2 | retired | Win-distance fix, BFS distance eval + straggler penalty, move ordering |
+| v1 | retired | Original engine: alpha-beta, row-progress eval |
+
+Raw results: `bench-results/` (`results.csv` + one markdown table per run).
+
+---
+
+## v3 vs v2 at depth 5–6 — informational (2026-12-07)
+Same seed and openings as the gate run, sharded with `--opening-start`. Not part of the gate; v1 was skipped as too slow.
+
+| Depth | v3 wins (P1 / P2) | v2 wins (P1 / P2) | Draws | v3 ms/move | v2 ms/move | Games |
+|---|---|---|---|---|---|---|
+| 5 | 9 (2 / 7) | 11 (3 / 8) | 0 | 905 | 920 | 20 |
+| 6 | 5 (3 / 2) | 5 (3 / 2) | 0 | 5,263 | 5,479 | 10 |
+
+**Finding:** at depth ≥ 5, v3 and v2 are indistinguishable. In 14 of 15 openings, the **same colour won both games** whichever engine played it. The two engines choose nearly the same moves, so the opening decides the game. v3's eval change only matters in the endgame, and deeper search covers it.
+- Same-colour-won-both rate by depth: d1 8/10, d2 6/10, d3 6/10, d4 4/5, d5 9/10, d6 5/5. v3's gate lead comes from the few openings where it won with both colours.
+- **Benchmark implication:** deterministic engines plus 4 random plies give little variety. For future gates, consider more openings or more random plies, and report "openings won with both colours" alongside raw wins.
+
+---
+
+## v3 vs v2 — PROMOTED (2026-12-07) · rules: anti-spoiling (board.js 7519f8c4f3ba…)
+**Changes in v3:**
+1. Internal win check uses the anti-spoiling rule.
+2. A piece outside its target is scored by the cheapest route to a usable target hole: min over holes not held by its own pieces of (steps to the hole + the hole's depth to the tip). Pieces inside the target keep their depth-to-tip.
+
+Search, ordering and the straggler penalty are unchanged from v2. Settings for all runs below: 10 openings × 2 colours at depths 1–3 and 5 at depth 4; seed 1; 4 random opening plies; cap 400.
+
+| Depth | v3 wins (P1 / P2) | v2 wins (P1 / P2) | Draws | v3 ms/move | v2 ms/move |
+|---|---|---|---|---|---|
+| 1 | 12 (4 / 8) | 8 (2 / 6) | 0 | 0.1 | 0.1 |
+| 2 | 11 (7 / 4) | 8 (5 / 3) | 1 | 0.8 | 0.8 |
+| 3 | 14 (8 / 6) | 6 (4 / 2) | 0 | 8.6 | 8.9 |
+| 4 | 6 (3 / 3) | 4 (2 / 2) | 0 | 67.3 | 70.6 |
+| **Total** | **43** | **26** | 1 | | |
+
+**Verdict: PROMOTE v3.** It has more wins (43 vs 26), wins at every depth, and runs at the same speed.
+
+### v3 vs v1 (requested reference run)
+| Depth | v3 wins (P1 / P2) | v1 wins (P1 / P2) | Draws | v3 ms/move | v1 ms/move |
+|---|---|---|---|---|---|
+| 1 | 14 (6 / 8) | 6 (2 / 4) | 0 | 0.1 | 0.1 |
+| 2 | 18 (9 / 9) | 2 (1 / 1) | 0 | 0.8 | 4.0 |
+| 3 | 18 (9 / 9) | 0 | 2 | 8.7 | 74.8 |
+| 4 | 8 (3 / 5) | 0 | 2 | 63.0 | 1,514.8 |
+| **Total** | **58** | **8** | 4 | | |
+
+### v2 vs v1 re-run (required after the rules change)
+| Depth | v2 wins (P1 / P2) | v1 wins (P1 / P2) | Draws | v2 ms/move | v1 ms/move |
+|---|---|---|---|---|---|
+| 1 | 12 (6 / 6) | 8 (4 / 4) | 0 | 0.1 | 0.1 |
+| 2 | 9 (6 / 3) | 7 (5 / 2) | 4 | 0.7 | 3.0 |
+| 3 | 18 (9 / 9) | 0 | 2 | 9.1 | 73.8 |
+| 4 | 7 (2 / 5) | 0 | 3 | 57.3 | 1,265.4 |
+| **Total** | **46** | **15** | 9 | | |
+
+Under the new rule, v2 vs v1 draws fell from 21 to 9, and v2's lead grew from 33–16 to 46–15. Most old draws were spoiling deadlocks.
+
+**Open weaknesses for v4:**
+- v1 still takes 6–8 games per 20 at depth 1 (one-move lookahead). v1's +50 target-entry bonus helps it there.
+- v3 has no ladder or hop-chain awareness, and its search is single-threaded per root chunk with no transposition table.
+
+---
+
+## v2 vs v1 — PROMOTED (2026-12-07)
+**Changes in v2:**
+1. Detects a won position at every node and scores it `WIN − ply`, so it prefers faster wins.
+2. Evaluation is the BFS step distance of each piece to its target tip (×10), plus a straggler penalty on the farthest piece (×4).
+3. Orders moves by distance gained, and carries the alpha-beta window across root moves within a chunk.
+
+Command: `node tools/bench.js --a v2 --b v1 --depths D --openings 10` (5 openings at depth 4), seed 1, 4 random opening plies, cap 400.
+
+| Depth | v2 wins (as P1 / P2) | v1 wins (as P1 / P2) | Draws | v2 ms/move | v1 ms/move | v2 nodes/move | v1 nodes/move |
+|---|---|---|---|---|---|---|---|
+| 1 | 11 (6 / 5) | 8 (4 / 4) | 1 | 0.1 | 0.1 | 47 | 43 |
+| 2 | 5 (3 / 2) | 8 (6 / 2) | 7 | 0.5 | 2.3 | 224 | 1594 |
+| 3 | 11 (6 / 5) | 0 | 9 | 5.2 | 42.0 | 2,436 | 23,331 |
+| 4 | 6 (1 / 5) | 0 | 4 | 49.4 | 1,916.8 | 20,147 | 707,760 |
+| **Total** | **33** | **16** | 21 | | | | |
+
+**Verdict: PROMOTE v2.** It has more wins (33 vs 16) and is 8–39× faster at depth ≥ 3.
+
+**Weaknesses found (inputs for v3):**
+- **Loses at depth 1–2 on endgame tempo.** It measures distance to the target *tip*, not to the *empty target holes*. Its last piece wanders sideways along the mouth while pieces shuffle deeper inside the target, and v1's +50 target-entry bonus wins those races.
+- **Most draws are a spoiling deadlock.** v1 leaves a piece at its home tip (v2's target), v2 surrounds and traps it, and the game is stuck at 9 vs 9. The strict win rule can never be met. The anti-spoiling rule in GAME_RULES.md (not implemented yet) would score these as v2 wins.
+
+---
+
+## v1 — baseline (2026-12-07)
+Extracted verbatim from the original `worker.js` (commit `85f7b33`). Behaviour is identical to the original: 720 sampled searches matched on move, score and node count.
+- Alpha-beta minimax, depth from the UI, full window per root move.
+- Eval: row progress ×10, centre bias ×0.5/column, +50 per piece in target, ±999999 for a win.
+- Known flaws: see [AI_ANALYSIS.md](AI_ANALYSIS.md). It postpones wins, uses a crude evaluation and has no move ordering.

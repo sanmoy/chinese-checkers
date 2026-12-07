@@ -125,3 +125,20 @@ function getAllMovesForPlayer(player, boardHoles = holes) {
   }
   return moves;
 }
+
+// Win rule (docs/GAME_RULES.md, anti-spoiling): a player wins when every hole of their
+// target triangle is occupied and at least one of those pieces is their own.
+// Player 1 targets zone 1 (top); player 2 targets zone 4 (bottom).
+const TARGET_ZONE = { 1: 1, 2: 4 };
+function playerHasWon(player, boardHoles = holes) {
+  const zone = TARGET_ZONE[player];
+  let filled = 0, own = 0;
+  for (let i = 0; i < boardHoles.length; i++) {
+    if (boardHoles[i].zone !== zone) continue;
+    const p = boardHoles[i].piece;
+    if (p === null) return false;
+    filled++;
+    if (p === player) own++;
+  }
+  return filled === 10 && own > 0;
+}

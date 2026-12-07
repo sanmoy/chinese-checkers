@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Chinese Checkers Game</title>
-  <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="style.css?v=20261207">
 </head>
 <body>
   <div id="cc-wrap">
@@ -21,8 +21,11 @@
           <option value="2">Yellow (Player 2)</option>
         </select>
       </label>
-      <label>AI Depth: 
-        <input type="number" id="ctrl-depth" value="3" min="1" max="6" style="width: 40px;">
+      <label>Engine:
+        <select id="ctrl-engine"></select>
+      </label>
+      <label>AI Depth:
+        <input type="number" id="ctrl-depth" value="4" min="1" max="6" style="width: 40px;">
       </label>
       <button id="ctrl-reset">Restart</button>
     </div>
@@ -33,7 +36,9 @@
     </div>
   </div>
 
-  <script src="board.js"></script>
-  <script src="main.js"></script>
+  <!-- ASSET VERSION: bump ?v= on every deploy so browsers never mix old and new files (main.js passes it to workers) -->
+  <script src="board.js?v=20261207"></script>
+  <script src="engines/registry.js?v=20261207"></script>
+  <script src="main.js?v=20261207"></script>
 </body>
 </html>
