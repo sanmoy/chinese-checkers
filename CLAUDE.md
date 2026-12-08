@@ -8,7 +8,7 @@ Browser game: 2-player Chinese Checkers with a computer opponent. Plain HTML/CSS
 - Registered engines (with a `sha256` in `engines/registry.js`) are **frozen**. Never edit them, not even for bug fixes. `tools/bench.js` aborts if a frozen hash doesn't match.
 - A candidate is promoted only through the gate `node tools/bench.js --a vNEW --b vCHAMPION`: same depth for both, both colours, a depth matrix. It must get more wins, or equal wins and be faster.
 - Every run is logged in @docs/ENGINE_LOG.md. Then update `champion`, `status` and `sha256` in `engines/registry.js`.
-- Keep the **AI depth** setting in the UI. Engines are depth-based.
+- Keep a depth setting in the UI. Engines are depth-based. The UI shows it as **Difficulty** (Beginner 1, Easy 2, Medium 3, Hard 4, Expert 5 = default).
 
 Game rules, rule decisions, complexity: @docs/GAME_RULES.md. Analysis of v1's weaknesses: @docs/AI_ANALYSIS.md.
 
@@ -29,15 +29,25 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 ## Files
 - `board.js`: **shared rules / referee**. Board geometry (121 holes, `rowData`), zones, `neighbors` adjacency, legal move generation. Used by the UI, every engine and the bench. Change it only for genuine rules bugs.
 - `engines/vN.js`: one self-contained engine per version, implementing `ENGINE.searchRoot(pieceState, rootMoves, depth, player)`. No DOM.
-- `engines/registry.js`: version list, champion, status, frozen hashes. The UI engine dropdown reads it.
+- `engines/registry.js`: version list, champion, status, frozen hashes. The UI always plays the champion; hidden test override `?engine=vN`.
 - `worker.js`: generic Web Worker host. Loads `board.js` plus `engines/<engine>.js` from `?engine=vN`.
-- `main.js`: canvas UI, input, turn flow, win check. Also orchestrates the AI: it splits root moves round-robin into 4 workers and keeps the best result.
+- `main.js`: canvas UI (static board and marble images cached per layout, so each frame is cheap; responsive: phones get a full-width view that crops the unused side-triangle tips), input, turn flow, win check, game log and share. Also orchestrates the AI: it splits root moves round-robin into 4 workers and keeps the best result (chunk order, strict comparison, same as the bench).
 - `tools/bench.js`: promotion-gate benchmark. Each engine runs in an isolated VM context; a separate referee copy of `board.js` checks legality and wins.
 - `bench-results/`: raw gate results (`results.csv` plus one markdown table per run). Append new runs; never rewrite old ones.
-- `index.html`, `style.css`: UI shell. Controls are mode, human side, engine version and depth.
+- `tools/replay.js`: replays a shared game log (JSON `.txt` or the `CC1;…` WhatsApp text), checks legality and result; `--engine vN` shows what that engine would have played at each human move.
+- `themes.js`: visual themes (Wood & Brass = default, Neon Night, Candy Pop): board/marble colours, zone tints, web font. The 🎨 button cycles them (saved in localStorage); `?theme=<name>` forces one. Theme CSS lives in `style.css` under `body.theme-<name>`.
+- `index.html`, `style.css`: UI shell. Header (title, turn, theme button), board, controls (mode, human side, difficulty, restart) below the board; stacked vertically on phones.
+
+## Game logs (feedback loop for the engine)
+- Every game is logged in memory (`gameLog` in `main.js`, format `cc-game-log/1`): engine + sha, difficulty, human side, device, and each ply `{n, p, by, from, to}` plus AI `depth/score/nodes/ms` or human think time.
+- When the human beats the computer, a panel offers **Share log** (Web Share with a `.txt` file → WhatsApp via the share sheet; needs HTTPS) or **Download log** where file sharing isn't supported, plus **Send as WhatsApp text** (compact `CC1;…` line via `wa.me`).
+- Hidden test trigger: tap the turn/status text 5 times within 3 s (vs Computer) to simulate a human win; the log is marked `"simulated": true`. `?debug=1` also shows a "Simulate win" button.
+- Analyse a received log: `node tools/replay.js <file> --engine v3`.
+- Keep every real human game in `game-logs/` (never edited; indexed with findings in `game-logs/README.md`). They are reference cases for new engines and future training data.
 
 ## Conventions
-- Board state = `holes[i].piece`: `null`, `1` (Blue, bottom→top) or `2` (Yellow, top→bottom).
+- Board state = `holes[i].piece`: `null`, `1` (Player 1, moves first, bottom→top) or `2` (Player 2, top→bottom).
+- First-person view: vs Computer the human is always drawn Blue at the bottom. "You play: Second" = internal Player 2, so the UI rotates the board 180° and swaps colours (`flipView`, `sx/sy`, `skin` in `main.js`). Engines, logs and `tools/replay.js` always use the internal numbering.
 - Zones: `1` = top (P2 start, P1 target), `4` = bottom (P1 start, P2 target), `2,3,5,6` = unused triangles, `0` = centre.
 - Score sign: + favours P1 (maximiser), − favours P2.
 - A move is `{from, to}` hole indices. Hop paths aren't stored.

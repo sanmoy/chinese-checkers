@@ -1,63 +1,195 @@
-// Chinese Checkers Game Orchestration and UI logic
+// Chinese Checkers: UI, turn flow, AI orchestration, game log and share.
 
 const canvas = document.getElementById('cc-canvas');
 const ctx = canvas.getContext('2d');
 const turnEl = document.getElementById('cc-turn');
 const statusEl = document.getElementById('cc-status');
+const uiEl = document.getElementById('cc-ui');
+const topEl = document.getElementById('cc-top');
+const modeSel = document.getElementById('ctrl-mode');
+const playerSel = document.getElementById('ctrl-player');
+const diffSel = document.getElementById('ctrl-difficulty');
 
+// Player names. Colours come from the theme (themes.js).
 const PLAYERS2 = {
-  1: { fill: '#2563eb', stroke: '#1d4ed8', shine: 'rgba(255,255,255,0.5)', name: 'Blue (Player 1)' },
-  2: { fill: '#eab308', stroke: '#a16207', shine: 'rgba(255,255,255,0.5)', name: 'Yellow (Player 2)' },
+  1: { name: 'Blue (Player 1)', short: 'Blue' },
+  2: { name: 'Yellow (Player 2)', short: 'Yellow' },
 };
 
-const ZONE_BG = {
-  0: null,         // center: no tint
-  1: '#fbbf24',    // top: YELLOW (player 2)
-  2: '#9ca3af',    // top-right: GRAY
-  3: '#22c55e',    // bot-right: GREEN
-  4: '#3b82f6',    // bottom: BLUE
-  5: '#f97316',    // bot-left: ORANGE
-  6: '#111111',    // top-left: BLACK
-};
+// Difficulty = search depth. Engines are depth-based (docs/ENGINE_VERSIONING.md).
+const DIFFICULTY_NAMES = { 1: 'Beginner', 2: 'Easy', 3: 'Medium', 4: 'Hard', 5: 'Expert' };
 
 let selectedIdx = null;
 let validMoves = [];
 let currentPlayer = 1;
-
 let gameMode = 'pvai';
 let humanPlayer = 1;
-let aiDepth = 4;
+let lastAiMove = null;
+let gameOver = false;
+let gameId = 0;          // bumps on restart; stale worker results are ignored
+let gameLog = null;
+let turnStartedAt = 0;
 
 // Asset version from this script's own URL (main.js?v=...), forwarded to workers for cache-busting
 const ASSET_VERSION = new URL(document.currentScript.src).searchParams.get('v') || '';
-let lastAiMove = null;
+const URL_PARAMS = new URLSearchParams(location.search);
+// Engine is always the champion. Hidden override for testing: ?engine=vN (must be registered).
+const ENGINE_VERSION = ENGINE_REGISTRY.versions[URL_PARAMS.get('engine')] ? URL_PARAMS.get('engine') : ENGINE_REGISTRY.champion;
+const DEBUG = URL_PARAMS.get('debug') === '1';
 
-// Engine selector (versions from engines/registry.js; default = champion)
-const engineSelect = document.getElementById('ctrl-engine');
-Object.keys(ENGINE_REGISTRY.versions).forEach(v => {
-  const meta = ENGINE_REGISTRY.versions[v];
-  const opt = document.createElement('option');
-  opt.value = v;
-  opt.textContent = v + (v === ENGINE_REGISTRY.champion ? ' (champion)' : ' (' + meta.status + ')');
-  opt.title = meta.description;
-  engineSelect.appendChild(opt);
-});
-engineSelect.value = ENGINE_REGISTRY.champion;
+// ---------- theme ----------
+// Themes live in themes.js. The 🎨 button cycles them; the choice is remembered. ?theme=<name> forces one.
+const THEME_ORDER = Object.keys(CC_THEMES);
+const loadedFonts = new Set();
+let THEME_NAME, THEME;
 
-// Worker pool, rebuilt whenever the engine version changes
+function savedTheme() {
+  try { return localStorage.getItem('cc-theme'); } catch (e) { return null; }
+}
+
+function applyTheme(name) {
+  THEME_NAME = CC_THEMES[name] ? name : CC_DEFAULT_THEME;
+  THEME = CC_THEMES[THEME_NAME];
+  THEME_ORDER.forEach(t => document.body.classList.toggle('theme-' + t, t === THEME_NAME));
+  if (THEME.font && !loadedFonts.has(THEME.font.css)) {
+    // Web font, non-blocking (display=swap): the game is usable before it arrives
+    loadedFonts.add(THEME.font.css);
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    link.href = 'https://fonts.googleapis.com/css2?' + THEME.font.css + '&display=swap';
+    document.head.appendChild(link);
+    if (document.fonts) link.onload = () => document.fonts.ready.then(() => layout());
+  }
+}
+applyTheme(URL_PARAMS.get('theme') || savedTheme());
+
+function nextTheme() {
+  const name = THEME_ORDER[(THEME_ORDER.indexOf(THEME_NAME) + 1) % THEME_ORDER.length];
+  applyTheme(name);
+  try { localStorage.setItem('cc-theme', name); } catch (e) {}
+  // Recolour: turn text, board layer, marbles
+  if (gameOver && gameLog && gameLog.winner) turnEl.style.color = THEME.p[skin(gameLog.winner)].text;
+  else turnEl.style.color = THEME.p[skin(currentPlayer)].text;
+  boardLayer = null;
+  layout();
+  statusEl.textContent = 'Theme: ' + THEME.label.replace(/^[A-Z] · /, '');
+}
+document.getElementById('ctrl-theme').addEventListener('click', nextTheme);
+
+// ---------- worker pool ----------
 const WORKER_COUNT = 4;
 let workers = [];
-let workerEngine = null;
-function ensureWorkers(version) {
-  if (workerEngine === version && workers.length) return;
+function startWorkers() {
+  // Terminating the old pool also discards any search still running for the previous game
   workers.forEach(w => w.terminate());
   workers = [];
   for (let i = 0; i < WORKER_COUNT; i++) {
-    workers.push(new Worker('worker.js?engine=' + encodeURIComponent(version) + '&v=' + encodeURIComponent(ASSET_VERSION)));
+    workers.push(new Worker('worker.js?engine=' + encodeURIComponent(ENGINE_VERSION) + '&v=' + encodeURIComponent(ASSET_VERSION)));
   }
-  workerEngine = version;
 }
 
+function aiDepth() { return parseInt(diffSel.value, 10); }
+
+// ---------- device detection + responsive canvas ----------
+// Board space is the original 660x580 canvas. Holes span x 126..534, y 45..525 (centre x 330).
+// Phones: the turn/status line sits above the board and the controls below it, so the board gets the
+// screen height. The view always shows both home triangles top to bottom and fills the screen width,
+// cropping only the unused side triangles (never narrower than the centre hexagon).
+const VIEW_DESKTOP = { x: 0, y: 0, w: 660, h: 580 };
+const MOBILE_Y = 26, MOBILE_H = 518;           // y 26..544: both home triangles plus selection halo
+const MOBILE_MIN_W = 320, MOBILE_MAX_W = 436;  // 320 = centre hexagon + margin; 436 = whole star
+let view = VIEW_DESKTOP, viewScale = 1, dpr = 1;
+
+function isMobileDevice() {
+  const narrow = window.matchMedia('(max-width: 700px)').matches;
+  const touchPhone = window.matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 600;
+  return narrow || touchPhone;
+}
+
+function layout() {
+  const mobile = isMobileDevice();
+  document.body.classList.toggle('cc-mobile', mobile);
+  const availW = document.getElementById('cc-board').clientWidth;
+  dpr = window.devicePixelRatio || 1;
+  let cssW, cssH;
+  if (mobile) {
+    // Height left for the board after the status line above it and the page padding
+    const availH = Math.max(240, window.innerHeight - topEl.offsetHeight - 24);
+    viewScale = Math.min(availW / MOBILE_MIN_W, availH / MOBILE_H);
+    const w = Math.min(MOBILE_MAX_W, availW / viewScale);
+    view = { x: 330 - w / 2, y: MOBILE_Y, w, h: MOBILE_H };
+  } else {
+    // Fit the width; also keep the board within the window height (short windows)
+    const byHeight = Math.max(280, (window.innerHeight - topEl.offsetHeight - 120) * VIEW_DESKTOP.w / VIEW_DESKTOP.h);
+    view = VIEW_DESKTOP;
+    viewScale = Math.min(availW, byHeight, view.w) / view.w;
+  }
+  cssW = Math.floor(view.w * viewScale);
+  cssH = Math.round(view.h * viewScale);
+  canvas.style.width = cssW + 'px';
+  canvas.style.height = cssH + 'px';
+  canvas.width = Math.round(cssW * dpr);
+  canvas.height = Math.round(cssH * dpr);
+  boardLayer = null; // re-render the static layer at the new size
+  draw();
+}
+window.addEventListener('resize', layout);
+window.addEventListener('orientationchange', layout);
+
+// ---------- game log ----------
+function newGameLog() {
+  const meta = ENGINE_REGISTRY.versions[ENGINE_VERSION];
+  return {
+    format: 'cc-game-log/1',
+    site: location.origin + location.pathname,
+    asset: ASSET_VERSION,
+    engine: gameMode === 'pvai' ? ENGINE_VERSION : null,
+    engineSha256: gameMode === 'pvai' ? meta.sha256 : null,
+    mode: gameMode,
+    human: gameMode === 'pvai' ? humanPlayer : null,
+    difficultyAtStart: gameMode === 'pvai' ? aiDepth() : null,
+    startedAt: new Date().toISOString(),
+    endedAt: null,
+    result: null,        // human_win | ai_win | p1_win | p2_win
+    winner: null,
+    simulated: false,    // true when the hidden test trigger ended the game
+    device: {
+      mobile: isMobileDevice(),
+      cores: navigator.hardwareConcurrency || null,
+      screen: screen.width + 'x' + screen.height + '@' + (window.devicePixelRatio || 1),
+      ua: navigator.userAgent,
+    },
+    // n: ply number from 1; p: player; by: human|ai; from/to: hole indices (board.js order)
+    moves: [],
+  };
+}
+
+function logMove(player, from, to, extra) {
+  const isAi = gameMode === 'pvai' && player !== humanPlayer;
+  gameLog.moves.push(Object.assign({
+    n: gameLog.moves.length + 1, p: player, by: isAi ? 'ai' : 'human', from, to,
+  }, extra));
+  syncControls();
+}
+
+function logFileName() {
+  const d = new Date(gameLog.startedAt);
+  const pad = n => String(n).padStart(2, '0');
+  const stamp = d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes());
+  const diff = (DIFFICULTY_NAMES[gameLog.difficultyAtStart] || 'pvp').toLowerCase();
+  // .txt on purpose: Android's Web Share only accepts certain file types and .json is not one of them.
+  return 'chinese-checkers-' + stamp + '-' + (gameLog.engine || 'pvp') + '-' + diff + (gameLog.simulated ? '-sim' : '') + '.txt';
+}
+
+// Compact one-line form for the WhatsApp text fallback (tools/replay.js reads it too)
+function compactLog() {
+  const L = gameLog;
+  return 'CC1;e=' + L.engine + ';d=' + L.difficultyAtStart + ';h=' + L.human + ';r=' + L.result +
+    ';sim=' + (L.simulated ? 1 : 0) + ';a=' + L.asset + ';t=' + L.startedAt +
+    ';m=' + L.moves.map(m => m.from + '-' + m.to).join('.');
+}
+
+// ---------- game flow ----------
 function resetGame() {
   holes.forEach(h => {
     h.piece = null;
@@ -68,140 +200,169 @@ function resetGame() {
   selectedIdx = null;
   validMoves = [];
   lastAiMove = null;
-  
-  gameMode = document.getElementById('ctrl-mode').value;
-  humanPlayer = parseInt(document.getElementById('ctrl-player').value, 10);
-  aiDepth = parseInt(document.getElementById('ctrl-depth').value, 10);
-  // Terminating the old pool also discards any search still running for the previous game
-  workers.forEach(w => w.terminate());
-  workers = [];
-  ensureWorkers(engineSelect.value);
+  gameOver = false;
+  gameId++;
+  hideResult();
+  document.getElementById('ctrl-share-again').hidden = true;
 
-  turnEl.textContent = `${PLAYERS2[1].name}'s turn`;
-  turnEl.style.color = PLAYERS2[1].fill;
-  statusEl.textContent = 'Game started. Select a piece.';
-  
-  // Terminate any running calculations in workers by terminating/recreating them or just drawing
-  // Reset event listener triggers
-  for (let i = 0; i < WORKER_COUNT; i++) {
-    workers[i].onmessage = null;
-  }
-  
+  gameMode = modeSel.value;
+  humanPlayer = parseInt(playerSel.value, 10);
+  flipView = gameMode === 'pvai' && humanPlayer === 2;
+  boardLayer = null; // zone tints depend on the view
+  startWorkers();
+  gameLog = newGameLog();
+  turnStartedAt = performance.now();
+
+  setTurnText();
+  statusEl.textContent = gameMode === 'pvai' && humanPlayer === 2 ? 'Computer moves first.' : 'Game started. Select a piece.';
+  syncControls();
   draw();
   checkAiTurn();
 }
 
-document.getElementById('ctrl-reset').addEventListener('click', resetGame);
-document.getElementById('ctrl-mode').addEventListener('change', () => {
-  document.getElementById('ctrl-player').disabled = (document.getElementById('ctrl-mode').value === 'pvp');
-});
-
-const PR = 13; // piece radius
-const HR = 11; // hole radius
-
-function drawMarble(x, y, player, selected) {
-  const p = PLAYERS2[player];
-  if (selected) {
-    ctx.beginPath();
-    ctx.arc(x, y, PR + 5, 0, Math.PI*2);
-    ctx.fillStyle = 'rgba(255,255,255,0.6)';
-    ctx.fill();
+function setTurnText() {
+  const p = PLAYERS2[skin(currentPlayer)];
+  if (gameMode === 'pvai') {
+    turnEl.textContent = currentPlayer === humanPlayer ? `Your turn (${p.short})` : `Computer's turn (${p.short})`;
+  } else {
+    turnEl.textContent = `${p.name}'s turn`;
   }
-  
-  // Shadow
-  ctx.beginPath();
-  ctx.arc(x+1, y+2, PR, 0, Math.PI*2);
-  ctx.fillStyle = 'rgba(0,0,0,0.25)';
-  ctx.fill();
-  
-  // Main marble
-  ctx.beginPath();
-  ctx.arc(x, y, PR, 0, Math.PI*2);
-  ctx.fillStyle = p.fill;
-  ctx.fill();
-  ctx.strokeStyle = p.stroke;
-  ctx.lineWidth = 1.5;
-  ctx.stroke();
-  
-  // Shine
-  ctx.beginPath();
-  ctx.arc(x - PR*0.28, y - PR*0.3, PR*0.35, 0, Math.PI*2);
-  ctx.fillStyle = p.shine;
-  ctx.fill();
+  turnEl.style.color = THEME.p[skin(currentPlayer)].text;
 }
 
-function drawHole(x, y, zone, highlight) {
-  const bg = ZONE_BG[zone];
-  if (bg) {
-    ctx.beginPath();
-    ctx.arc(x, y, HR + 3, 0, Math.PI*2);
-    ctx.fillStyle = bg;
-    ctx.fill();
-  }
-  
-  // Hole depression
-  ctx.beginPath();
-  ctx.arc(x, y, HR, 0, Math.PI*2);
-  ctx.fillStyle = '#c0a060';
-  ctx.fill();
-  
-  // Inner shadow
-  ctx.beginPath();
-  ctx.arc(x, y, HR, 0, Math.PI*2);
-  const grad = ctx.createRadialGradient(x-3, y-3, 1, x, y, HR);
-  grad.addColorStop(0, 'rgba(255,255,255,0.3)');
-  grad.addColorStop(1, 'rgba(0,0,0,0.35)');
-  ctx.fillStyle = grad;
-  ctx.fill();
-  ctx.strokeStyle = '#888';
-  ctx.lineWidth = 0.5;
-  ctx.stroke();
-  
-  if (highlight) {
-    ctx.beginPath();
-    ctx.arc(x, y, 5, 0, Math.PI*2);
-    ctx.fillStyle = 'rgba(255,230,0,0.9)';
-    ctx.fill();
-  }
+document.getElementById('ctrl-reset').addEventListener('click', resetGame);
+// Mode and "You play" apply immediately (they start a fresh game), so choosing "Second" makes the
+// computer open right away. They lock once the human has made a move, until the game ends or Restart.
+// (Locking on the computer's opening move would trap "Second": Restart would re-lock it at once.)
+// Difficulty stays changeable: it applies from the computer's next move.
+function syncControls() {
+  const pvp = modeSel.value === 'pvp';
+  const inProgress = !!gameLog && !gameOver && gameLog.moves.some(m => m.by === 'human');
+  modeSel.disabled = inProgress;
+  playerSel.disabled = pvp || inProgress;
+  diffSel.disabled = pvp;
+}
+modeSel.addEventListener('change', resetGame);
+playerSel.addEventListener('change', resetGame);
+diffSel.addEventListener('change', () => {
+  if (gameMode === 'pvai' && !gameOver) statusEl.textContent = 'Difficulty: ' + DIFFICULTY_NAMES[aiDepth()] + ' (from the computer\'s next move).';
+});
+
+// ---------- drawing ----------
+// Static parts (board plate + holes) and the two marble images are rendered once per layout into
+// offscreen canvases. Each frame is then one image copy plus ~20 marble copies, which keeps phones fast.
+const PR = 13; // piece radius
+const HR = 11; // hole radius
+const SPRITE_R = PR + 6;
+let boardLayer = null;
+const marbleSprite = {};
+const TAU = Math.PI * 2;
+
+// First-person view: vs Computer the human's pieces are always at the bottom and always Blue.
+// If the human moves second (internal Player 2, starting at the top) the board is shown rotated 180°
+// and the colours swapped. Rules, engines and logs keep the internal numbering (Player 1 moves first).
+let flipView = false;
+const OPPOSITE_ZONE = { 0: 0, 1: 4, 4: 1, 2: 5, 5: 2, 3: 6, 6: 3 };
+const sx = h => flipView ? 660 - h.x : h.x;   // board centre is (330, 285); the star is point-symmetric
+const sy = h => flipView ? 570 - h.y : h.y;
+const skin = p => flipView ? 3 - p : p;        // colour slot used to draw internal player p
+
+function circle(c, x, y, r, fill) { c.beginPath(); c.arc(x, y, r, 0, TAU); c.fillStyle = fill; c.fill(); }
+
+function drawPlate(c) {
+  // The star-shaped board = union of overlapping discs under every hole
+  holes.forEach(h => circle(c, sx(h), sy(h) + 4, 24, 'rgba(0,0,0,0.18)'));
+  holes.forEach(h => circle(c, sx(h), sy(h), 24, THEME.plateEdge));
+  holes.forEach(h => circle(c, sx(h), sy(h), 21, THEME.plate));
+  // Tint each triangle: the two homes plus the unused players' triangles
+  // (zones are looked up by where they appear on screen, so the board looks the same when rotated)
+  holes.forEach(h => {
+    const tint = THEME.zone[flipView ? OPPOSITE_ZONE[h.zone] : h.zone];
+    if (tint) circle(c, sx(h), sy(h), 19, tint);
+  });
+}
+
+function drawHole(c, h) {
+  const x = sx(h), y = sy(h);
+  circle(c, x, y, HR, THEME.hole);
+  const g = c.createRadialGradient(x - 3, y - 3, 1, x, y, HR);
+  g.addColorStop(0, THEME.holeLight);
+  g.addColorStop(1, THEME.holeShade);
+  circle(c, x, y, HR, g);
+  c.strokeStyle = THEME.holeEdge;
+  c.lineWidth = 0.6;
+  c.stroke();
+}
+
+function drawMarbleShape(c, x, y, player) {
+  const p = THEME.p[player];
+  if (THEME.marble === 'glow') circle(c, x, y, PR + 5, p.glow);
+  circle(c, x + 0.5, y + 2.5, PR, 'rgba(0,0,0,0.3)');
+  const g = c.createRadialGradient(x - PR * 0.35, y - PR * 0.4, PR * 0.1, x, y, PR);
+  g.addColorStop(0, p.light);
+  g.addColorStop(0.45, p.fill);
+  g.addColorStop(1, p.stroke);
+  circle(c, x, y, PR, g);
+  c.beginPath();
+  c.ellipse(x - PR * 0.3, y - PR * 0.45, PR * 0.38, PR * 0.22, -0.5, 0, TAU);
+  c.fillStyle = 'rgba(255,255,255,0.75)';
+  c.fill();
+}
+
+function buildLayers() {
+  const k = viewScale * dpr;
+  boardLayer = document.createElement('canvas');
+  boardLayer.width = canvas.width;
+  boardLayer.height = canvas.height;
+  const b = boardLayer.getContext('2d');
+  b.setTransform(k, 0, 0, k, -view.x * k, -view.y * k);
+  drawPlate(b);
+  holes.forEach(h => drawHole(b, h));
+  [1, 2].forEach(pl => {
+    const sc = document.createElement('canvas');
+    sc.width = sc.height = Math.ceil(SPRITE_R * 2 * k);
+    const m = sc.getContext('2d');
+    m.setTransform(k, 0, 0, k, 0, 0);
+    drawMarbleShape(m, SPRITE_R, SPRITE_R, pl);
+    marbleSprite[pl] = sc;
+  });
 }
 
 function draw() {
+  if (!boardLayer || boardLayer.width !== canvas.width || boardLayer.height !== canvas.height) buildLayers();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
   ctx.clearRect(0, 0, canvas.width, canvas.height);
-  ctx.fillStyle = '#e8ddb5';
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(boardLayer, 0, 0);
+  // Board space -> device pixels
+  const k = viewScale * dpr;
+  ctx.setTransform(k, 0, 0, k, -view.x * k, -view.y * k);
 
-  holes.forEach((h, idx) => {
-    const isHighlight = selectedIdx !== null && validMoves.includes(idx);
-    drawHole(h.x, h.y, h.zone, isHighlight);
-  });
+  if (selectedIdx !== null) {
+    const s = holes[selectedIdx];
+    circle(ctx, sx(s), sy(s), PR + 5, THEME.select);
+    validMoves.forEach(i => circle(ctx, sx(holes[i]), sy(holes[i]), 5, THEME.hint));
+  }
 
-  holes.forEach((h, idx) => {
-    if (h.piece !== null) {
-      drawMarble(h.x, h.y, h.piece, idx === selectedIdx);
-    }
+  holes.forEach(h => {
+    if (h.piece !== null) ctx.drawImage(marbleSprite[skin(h.piece)], sx(h) - SPRITE_R, sy(h) - SPRITE_R, SPRITE_R * 2, SPRITE_R * 2);
   });
 
   // Highlight the last move done by computer
   if (lastAiMove) {
+    const f = holes[lastAiMove.from], t = holes[lastAiMove.to];
     ctx.save();
-    
-    // Draw dashed circle around the starting position
-    const fromHole = holes[lastAiMove.from];
     ctx.beginPath();
-    ctx.arc(fromHole.x, fromHole.y, HR + 4, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.3)';
+    ctx.arc(sx(f), sy(f), HR + 4, 0, TAU);
+    ctx.strokeStyle = THEME.lastFrom;
     ctx.lineWidth = 1.5;
     ctx.setLineDash([4, 4]);
     ctx.stroke();
-    
-    // Draw solid ring around the ending position
-    const toHole = holes[lastAiMove.to];
+    ctx.setLineDash([]);
     ctx.beginPath();
-    ctx.arc(toHole.x, toHole.y, PR + 4, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(16, 185, 129, 0.7)'; // Subtle green highlight
+    ctx.arc(sx(t), sy(t), PR + 4, 0, TAU);
+    ctx.strokeStyle = THEME.lastTo;
     ctx.lineWidth = 2;
     ctx.stroke();
-    
     ctx.restore();
   }
 }
@@ -209,7 +370,7 @@ function draw() {
 function getHoleAt(px, py) {
   let best = null, bestD = Infinity;
   holes.forEach((h, i) => {
-    const d = Math.hypot(h.x-px, h.y-py);
+    const d = Math.hypot(sx(h) - px, sy(h) - py);
     if (d < 20 && d < bestD) { bestD = d; best = i; }
   });
   return best;
@@ -223,112 +384,97 @@ function checkWinner() {
 }
 
 function checkAiTurn() {
-  if (gameMode === 'pvai' && currentPlayer !== humanPlayer) {
-    if (checkWinner()) return;
-    
-    statusEl.textContent = 'Computer (' + workerEngine + ') is thinking (depth ' + aiDepth + ')...';
-    draw();
-    
-    setTimeout(() => {
-      const isMaximizing = (currentPlayer === 1);
-      const allMoves = getAllMovesForPlayer(currentPlayer, holes);
-      
-      if (allMoves.length === 0) {
-        statusEl.textContent = 'Computer has no valid moves!';
-        return;
-      }
-      
-      // Lightweight representation of board state
-      const pieceState = holes.map(h => h.piece);
-      
-      // Split top-level moves across the Web Workers
-      const chunks = Array.from({ length: WORKER_COUNT }, () => []);
-      for (let i = 0; i < allMoves.length; i++) {
-        chunks[i % WORKER_COUNT].push(allMoves[i]);
-      }
-      
-      let pendingWorkers = 0;
-      let globalBestMove = null;
-      let globalBestScore = isMaximizing ? -Infinity : Infinity;
-      let totalNodesEvaluated = 0;
-      const t0 = performance.now();
-      
-      const onWorkerResult = (e) => {
-        const { bestMove, bestScore, evaluatedNodes } = e.data;
-        totalNodesEvaluated += evaluatedNodes;
-        
-        if (bestMove) {
-          if (isMaximizing) {
-            if (bestScore > globalBestScore) {
-              globalBestScore = bestScore;
-              globalBestMove = bestMove;
-            }
-          } else {
-            if (bestScore < globalBestScore) {
-              globalBestScore = bestScore;
-              globalBestMove = bestMove;
-            }
-          }
+  if (gameOver || gameMode !== 'pvai' || currentPlayer === humanPlayer) return;
+  const depth = aiDepth();
+  const myGame = gameId;
+  statusEl.textContent = 'Computer is thinking (' + DIFFICULTY_NAMES[depth] + ')...';
+  draw();
+
+  setTimeout(() => {
+    if (myGame !== gameId || gameOver) return;
+    const isMaximizing = (currentPlayer === 1);
+    const allMoves = getAllMovesForPlayer(currentPlayer, holes);
+    if (allMoves.length === 0) {
+      statusEl.textContent = 'Computer has no valid moves!';
+      return;
+    }
+
+    const pieceState = holes.map(h => h.piece);
+    // Split top-level moves round-robin across the Web Workers
+    const chunks = Array.from({ length: WORKER_COUNT }, () => []);
+    for (let i = 0; i < allMoves.length; i++) chunks[i % WORKER_COUNT].push(allMoves[i]);
+
+    // Combine in chunk order with strict comparison (same as tools/bench.js)
+    const results = new Array(WORKER_COUNT).fill(null);
+    let pending = 0;
+    const t0 = performance.now();
+
+    const finish = () => {
+      if (myGame !== gameId || gameOver) return;
+      let best = null, bestScore = isMaximizing ? -Infinity : Infinity, nodes = 0;
+      for (const r of results) {
+        if (!r) continue;
+        nodes += r.evaluatedNodes;
+        if (r.bestMove && (isMaximizing ? r.bestScore > bestScore : r.bestScore < bestScore)) {
+          bestScore = r.bestScore; best = r.bestMove;
         }
-        
-        pendingWorkers--;
-        if (pendingWorkers === 0) {
-          const t1 = performance.now();
-          console.log(`Parallel AI ${workerEngine} (depth ${aiDepth}) evaluated ${totalNodesEvaluated} nodes in ${(t1-t0).toFixed(0)}ms. Best score: ${globalBestScore}`);
-          
-          // Clear callbacks
-          for (let w of workers) w.onmessage = null;
-          
-          if (globalBestMove) {
-            lastAiMove = { from: globalBestMove.from, to: globalBestMove.to };
-            holes[globalBestMove.to].piece = currentPlayer;
-            holes[globalBestMove.from].piece = null;
-            switchTurn();
-          } else {
-            statusEl.textContent = 'Computer has no valid moves!';
-          }
-        }
+      }
+      const ms = Math.round(performance.now() - t0);
+      console.log(`AI ${ENGINE_VERSION} depth ${depth}: ${nodes} nodes, ${ms} ms, score ${bestScore}`);
+      if (!best) { statusEl.textContent = 'Computer has no valid moves!'; return; }
+      lastAiMove = { from: best.from, to: best.to };
+      holes[best.to].piece = currentPlayer;
+      holes[best.from].piece = null;
+      logMove(currentPlayer, best.from, best.to, { depth, score: bestScore, nodes, ms });
+      switchTurn();
+    };
+
+    for (let i = 0; i < WORKER_COUNT; i++) {
+      if (!chunks[i].length) continue;
+      pending++;
+      workers[i].onmessage = (e) => {
+        workers[i].onmessage = null;
+        results[i] = e.data;
+        if (--pending === 0) finish();
       };
-      
-      // Dispatch tasks
-      for (let i = 0; i < WORKER_COUNT; i++) {
-        if (chunks[i].length > 0) {
-          pendingWorkers++;
-          workers[i].onmessage = onWorkerResult;
-          workers[i].postMessage({
-            type: 'CALCULATE',
-            pieceState: pieceState,
-            chunkMoves: chunks[i],
-            depth: aiDepth,
-            player: currentPlayer
-          });
-        }
-      }
-    }, 50);
-  }
+      workers[i].postMessage({ type: 'CALCULATE', pieceState, chunkMoves: chunks[i], depth, player: currentPlayer });
+    }
+  }, 50);
 }
 
 function switchTurn() {
   selectedIdx = null;
   validMoves = [];
   currentPlayer = currentPlayer === 1 ? 2 : 1;
-  const p = PLAYERS2[currentPlayer];
-  turnEl.textContent = `${p.name}'s turn`;
-  turnEl.style.color = p.fill;
+  turnStartedAt = performance.now();
+  setTurnText();
   statusEl.textContent = 'Select a piece.';
-  
+
   const winner = checkWinner();
-  if (winner) {
-    turnEl.textContent = `${PLAYERS2[winner].name} WINS!`;
-    statusEl.textContent = 'Game Over. Click Restart to play again.';
-  }
-  
   draw();
-  if (!winner) checkAiTurn();
+  if (winner) endGame(winner, false);
+  else checkAiTurn();
+}
+
+function endGame(winner, simulated) {
+  gameOver = true;
+  gameId++; // drop any in-flight AI search
+  selectedIdx = null;
+  validMoves = [];
+  gameLog.endedAt = new Date().toISOString();
+  gameLog.winner = winner;
+  gameLog.simulated = simulated;
+  gameLog.result = gameMode === 'pvai' ? (winner === humanPlayer ? 'human_win' : 'ai_win') : 'p' + winner + '_win';
+  turnEl.textContent = gameMode === 'pvai' ? (winner === humanPlayer ? 'You win!' : 'Computer wins!') : `${PLAYERS2[winner].name} wins!`;
+  turnEl.style.color = THEME.p[skin(winner)].text;
+  statusEl.textContent = 'Game over. Press Restart to play again.';
+  draw();
+  syncControls();
+  showResult();
 }
 
 function handleInput(px, py) {
-  if (checkWinner()) return;
+  if (gameOver) return;
   if (gameMode === 'pvai' && currentPlayer !== humanPlayer) return;
 
   const idx = getHoleAt(px, py);
@@ -339,7 +485,7 @@ function handleInput(px, py) {
     if (h.piece === currentPlayer) {
       selectedIdx = idx;
       validMoves = getValidMoves(idx, holes);
-      statusEl.textContent = 'Piece selected — click a highlighted hole to move';
+      statusEl.textContent = 'Piece selected. Tap a highlighted hole to move.';
     } else if (h.piece) {
       statusEl.textContent = "That's not your piece!";
     }
@@ -351,10 +497,12 @@ function handleInput(px, py) {
     } else if (h.piece === currentPlayer) {
       selectedIdx = idx;
       validMoves = getValidMoves(idx, holes);
-      statusEl.textContent = 'Piece selected — click a highlighted hole to move';
+      statusEl.textContent = 'Piece selected. Tap a highlighted hole to move.';
     } else if (validMoves.includes(idx)) {
-      holes[idx].piece = holes[selectedIdx].piece;
-      holes[selectedIdx].piece = null;
+      const from = selectedIdx;
+      holes[idx].piece = holes[from].piece;
+      holes[from].piece = null;
+      logMove(currentPlayer, from, idx, { ms: Math.round(performance.now() - turnStartedAt) });
       switchTurn();
       return;
     } else {
@@ -364,15 +512,120 @@ function handleInput(px, py) {
   draw();
 }
 
+// Click only (fires on tap too). No touchstart handler, so the page can still scroll over the board on phones.
 canvas.addEventListener('click', e => {
   const r = canvas.getBoundingClientRect();
-  handleInput((e.clientX-r.left)*(canvas.width/r.width), (e.clientY-r.top)*(canvas.height/r.height));
+  handleInput(view.x + (e.clientX - r.left) / viewScale, view.y + (e.clientY - r.top) / viewScale);
 });
-canvas.addEventListener('touchstart', e => {
-  e.preventDefault();
-  const r = canvas.getBoundingClientRect();
-  const t = e.touches[0];
-  handleInput((t.clientX-r.left)*(canvas.width/r.width), (t.clientY-r.top)*(canvas.height/r.height));
-}, {passive:false});
+
+// ---------- result panel + share ----------
+const resultEl = document.getElementById('cc-result');
+
+const movesText = n => n + (n === 1 ? ' move' : ' moves');
+
+function showResult() {
+  const humanWon = gameLog.result === 'human_win';
+  const plies = gameLog.moves.length;
+  const title = document.getElementById('cc-result-title');
+  const text = document.getElementById('cc-result-text');
+  if (gameMode === 'pvai') {
+    title.textContent = humanWon ? 'You win! 🎉' : 'Computer wins';
+    text.textContent = humanWon
+      ? `You beat the computer on ${DIFFICULTY_NAMES[gameLog.difficultyAtStart]} in ${movesText(Math.ceil(plies / 2))}. ` +
+        'Share the game log so the AI can learn where it went wrong.'
+      : `Better luck next time. The computer won in ${movesText(Math.ceil(plies / 2))}.`;
+  } else {
+    title.textContent = `${PLAYERS2[gameLog.winner].short} wins! 🎉`;
+    text.textContent = `Game over in ${plies} plies.`;
+  }
+  if (gameLog.simulated) text.textContent += ' (Test: simulated win.)';
+  document.getElementById('cc-share-actions').hidden = !humanWon;
+  document.getElementById('cc-share-hint').textContent = '';
+  const fileShare = canShareFile();
+  document.getElementById('btn-share').textContent = fileShare ? 'Share log (WhatsApp…)' : 'Download log';
+  document.getElementById('btn-download').hidden = !fileShare; // when sharing works, still offer a plain download
+  resultEl.hidden = false;
+}
+
+function hideResult() { resultEl.hidden = true; }
+
+function logFile() {
+  const body = JSON.stringify(gameLog, null, 1);
+  return new File([body], logFileName(), { type: 'text/plain' });
+}
+
+function canShareFile() {
+  try {
+    return !!(navigator.canShare && navigator.share && navigator.canShare({ files: [logFile()] }));
+  } catch (e) { return false; }
+}
+
+function downloadLog() {
+  const f = logFile();
+  const url = URL.createObjectURL(f);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = f.name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  document.getElementById('cc-share-hint').textContent = 'Saved ' + f.name + '. Attach it in WhatsApp, or use "Send as WhatsApp text".';
+}
+
+async function shareLog() {
+  const hint = document.getElementById('cc-share-hint');
+  if (!canShareFile()) { downloadLog(); return; }
+  // Must run straight from the click (user gesture): no awaits before navigator.share.
+  const f = logFile();
+  try {
+    await navigator.share({ files: [f], title: 'Chinese Checkers game log', text: 'I beat the Chinese Checkers AI. Game log attached.' });
+    hint.textContent = 'Thanks! Log shared.';
+  } catch (e) {
+    if (e && e.name === 'AbortError') { hint.textContent = 'Share cancelled.'; return; }
+    hint.textContent = 'Sharing failed (' + (e && e.message || e) + '). Downloading instead.';
+    downloadLog();
+  }
+}
+
+function shareAsWhatsAppText() {
+  const msg = 'I beat the Chinese Checkers AI! Game log:\n' + compactLog();
+  window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener');
+}
+
+document.getElementById('btn-share').addEventListener('click', shareLog);
+document.getElementById('btn-download').addEventListener('click', downloadLog);
+document.getElementById('btn-wa-text').addEventListener('click', shareAsWhatsAppText);
+document.getElementById('btn-again').addEventListener('click', resetGame);
+document.getElementById('btn-close').addEventListener('click', () => {
+  hideResult();
+  document.getElementById('ctrl-share-again').hidden = gameLog.result !== 'human_win';
+});
+document.getElementById('ctrl-share-again').addEventListener('click', showResult);
+
+// ---------- hidden test trigger: simulate a human win ----------
+// Tap the turn/status text 5 times within 3 seconds (vs Computer, game in progress).
+// The log keeps the real moves played so far and is marked "simulated": true.
+// With ?debug=1 a visible "Simulate win" button appears as well.
+function simulateHumanWin() {
+  if (gameOver || gameMode !== 'pvai') return;
+  endGame(humanPlayer, true);
+}
+let secretTaps = [];
+uiEl.addEventListener('click', () => {
+  const now = performance.now();
+  secretTaps = secretTaps.filter(t => now - t < 3000);
+  secretTaps.push(now);
+  if (secretTaps.length >= 5) { secretTaps = []; simulateHumanWin(); }
+});
+if (DEBUG) {
+  const b = document.getElementById('ctrl-simwin');
+  b.hidden = false;
+  b.addEventListener('click', simulateHumanWin);
+}
 
 resetGame();
+layout();
+// Re-measure once fonts/viewport have settled (the first pass can see a stale window height)
+window.addEventListener('load', layout);
+requestAnimationFrame(layout);

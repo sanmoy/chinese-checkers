@@ -16,7 +16,7 @@ Every change to AI behaviour ships as a **new, separate engine version**. A new 
 
    **Promote** if the candidate has **more total wins** than the champion. If wins are equal, promote if the candidate is **faster**: at least 10% lower average ms per move, so timing noise can't decide. Otherwise **reject**; the candidate stays in the repo, marked `rejected`.
 7. **Log every benchmark run** in [ENGINE_LOG.md](ENGINE_LOG.md): what changed, the result table, and the decision. The promoted version becomes the champion (`CHAMPION` in `engines/registry.js`) and the baseline for the next version.
-8. **The UI keeps a depth setting.** Engines are depth-based. The UI defaults to the champion and can select any registered version.
+8. **The UI keeps a depth setting** (shown as Difficulty). Engines are depth-based. The UI always plays the champion; any registered version can be loaded for testing with `?engine=vN`.
 
 ## Engine contract
 ```js

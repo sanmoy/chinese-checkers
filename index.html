@@ -2,43 +2,74 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
   <title>Chinese Checkers Game</title>
-  <link rel="stylesheet" href="style.css?v=20261207">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="style.css?v=20261208k">
 </head>
 <body>
   <div id="cc-wrap">
+    <header id="cc-top">
+      <div id="cc-title">Chinese Checkers</div>
+      <button id="ctrl-theme" class="cc-icon-btn" title="Change theme" aria-label="Change theme">🎨</button>
+      <div id="cc-ui">
+        <div id="cc-turn">Player 1's turn</div>
+        <div id="cc-status">Tap a piece, then tap a hole to move</div>
+      </div>
+    </header>
+    <div id="cc-board">
+      <canvas id="cc-canvas" width="660" height="580"></canvas>
+    </div>
     <div id="cc-controls">
-      <label>Mode: 
+      <label class="cc-field"><span>Mode</span>
         <select id="ctrl-mode">
           <option value="pvp">Human vs Human</option>
           <option value="pvai" selected>Human vs Computer</option>
         </select>
       </label>
-      <label>You play: 
+      <label class="cc-field"><span>You play</span>
         <select id="ctrl-player">
-          <option value="1" selected>Blue (Player 1)</option>
-          <option value="2">Yellow (Player 2)</option>
+          <option value="1" selected>First</option>
+          <option value="2">Second</option>
         </select>
       </label>
-      <label>Engine:
-        <select id="ctrl-engine"></select>
+      <label class="cc-field"><span>Difficulty</span>
+        <select id="ctrl-difficulty">
+          <option value="1">Beginner</option>
+          <option value="2">Easy</option>
+          <option value="3">Medium</option>
+          <option value="4">Hard</option>
+          <option value="5" selected>Expert</option>
+        </select>
       </label>
-      <label>AI Depth:
-        <input type="number" id="ctrl-depth" value="4" min="1" max="6" style="width: 40px;">
-      </label>
-      <button id="ctrl-reset">Restart</button>
+      <button id="ctrl-reset" class="cc-btn cc-accent">Restart</button>
     </div>
-    <canvas id="cc-canvas" width="660" height="580"></canvas>
-    <div id="cc-ui">
-      <div id="cc-turn">Player 1's turn</div>
-      <div id="cc-status">Click a piece to select, then click a hole to move</div>
+    <button id="ctrl-share-again" class="cc-btn" hidden>Share game log</button>
+    <button id="ctrl-simwin" class="cc-btn" hidden>Simulate win (test)</button>
+  </div>
+
+  <div id="cc-result" hidden>
+    <div id="cc-result-card" role="dialog" aria-modal="true" aria-labelledby="cc-result-title">
+      <h2 id="cc-result-title"></h2>
+      <p id="cc-result-text"></p>
+      <div id="cc-share-actions">
+        <button id="btn-share" class="cc-btn cc-primary">Share log</button>
+        <button id="btn-download" class="cc-btn">Download log</button>
+        <button id="btn-wa-text" class="cc-btn">Send as WhatsApp text</button>
+        <p id="cc-share-hint"></p>
+      </div>
+      <div id="cc-result-actions">
+        <button id="btn-again" class="cc-btn">Play again</button>
+        <button id="btn-close" class="cc-btn">View board</button>
+      </div>
     </div>
   </div>
 
   <!-- ASSET VERSION: bump ?v= on every deploy so browsers never mix old and new files (main.js passes it to workers) -->
-  <script src="board.js?v=20261207"></script>
-  <script src="engines/registry.js?v=20261207"></script>
-  <script src="main.js?v=20261207"></script>
+  <script src="board.js?v=20261208k"></script>
+  <script src="engines/registry.js?v=20261208k"></script>
+  <script src="themes.js?v=20261208k"></script>
+  <script src="main.js?v=20261208k"></script>
 </body>
 </html>
