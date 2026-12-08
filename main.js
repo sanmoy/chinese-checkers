@@ -24,7 +24,8 @@ let validMoves = [];
 let currentPlayer = 1;
 let gameMode = 'pvai';
 let humanPlayer = 1;
-let lastAiMove = null;
+let lastAiMove = null;    // {from, to, path}: markers + hop trail of the computer's last move
+let anim = null;          // computer move in flight: {player, path, t0, segMs, done}
 let gameOver = false;
 let gameId = 0;          // bumps on restart; stale worker results are ignored
 let gameLog = null;
@@ -200,6 +201,7 @@ function resetGame() {
   selectedIdx = null;
   validMoves = [];
   lastAiMove = null;
+  anim = null;
   gameOver = false;
   gameId++;
   hideResult();
@@ -328,6 +330,80 @@ function buildLayers() {
   });
 }
 
+// ---------- computer move animation ----------
+// A move is stored as {from, to}; the hop path is rebuilt here (BFS over jumps on the board BEFORE the move,
+// same jump rule as board.js getValidMoves). Single steps are a one-segment path.
+function movePath(from, to) {
+  if (neighbors[from].some(e => e.index === to)) return [from, to];
+  const prev = new Map([[from, -1]]);
+  const queue = [from];
+  while (queue.length) {
+    const c = queue.shift();
+    if (c === to) break;
+    for (const e of neighbors[c]) {
+      if (holes[e.index].piece === null) continue;
+      const land = neighbors[e.index].find(le => le.dirX === e.dirX && le.dirY === e.dirY);
+      if (land && holes[land.index].piece === null && !prev.has(land.index)) { prev.set(land.index, c); queue.push(land.index); }
+    }
+  }
+  if (!prev.has(to)) return [from, to];
+  const path = [];
+  for (let c = to; c !== -1; c = prev.get(c)) path.unshift(c);
+  return path;
+}
+
+const REDUCED_MOTION = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
+const ease = t => t < 0.5 ? 2 * t * t : 1 - 2 * (1 - t) * (1 - t);
+
+// Slides the marble along its hop path, then commits the move and calls done().
+// Swift: 140 ms per hop, total capped at ~650 ms however long the chain.
+function animateMove(player, from, to, done) {
+  const path = movePath(from, to);
+  const segs = path.length - 1;
+  if (REDUCED_MOTION || segs < 1) { holes[to].piece = player; holes[from].piece = null; done(path); return; }
+  holes[from].piece = null;   // drawn by the animation until it lands
+  anim = { player, path, t0: performance.now(), segMs: Math.max(80, Math.min(140, 650 / segs)), done, game: gameId };
+  const tick = () => {
+    if (!anim || anim.game !== gameId) { anim = null; return; }   // restart mid-flight
+    const t = (performance.now() - anim.t0) / anim.segMs;
+    if (t >= segs) {
+      const a = anim; anim = null;
+      holes[to].piece = player;
+      a.done(path);
+      return;
+    }
+    draw();
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
+function drawAnim() {
+  const segs = anim.path.length - 1;
+  const t = Math.min(segs, (performance.now() - anim.t0) / anim.segMs);
+  const i = Math.min(segs - 1, Math.floor(t)), u = ease(t - i);
+  const a = holes[anim.path[i]], b = holes[anim.path[i + 1]];
+  const x = sx(a) + (sx(b) - sx(a)) * u, y = sy(a) + (sy(b) - sy(a)) * u;
+  const hop = anim.path.length > 2 || Math.hypot(a.x - b.x, a.y - b.y) > 40;
+  const lift = hop ? Math.sin(Math.PI * u) : 0;            // jumps rise a little over the piece they cross
+  const r = SPRITE_R * (1 + 0.18 * lift);
+  circle(ctx, x, y + 3 + 4 * lift, PR * (1 - 0.15 * lift), 'rgba(0,0,0,0.18)');   // ground shadow
+  ctx.drawImage(marbleSprite[skin(anim.player)], x - r, y - r - 5 * lift, r * 2, r * 2);
+}
+
+function drawTrail(path) {
+  ctx.save();
+  ctx.beginPath();
+  path.forEach((idx, k) => { const h = holes[idx]; k ? ctx.lineTo(sx(h), sy(h)) : ctx.moveTo(sx(h), sy(h)); });
+  ctx.strokeStyle = THEME.lastTo;
+  ctx.globalAlpha = 0.55;
+  ctx.lineWidth = 2.5;
+  ctx.lineJoin = ctx.lineCap = 'round';
+  ctx.setLineDash([2, 6]);
+  ctx.stroke();
+  ctx.restore();
+}
+
 function draw() {
   if (!boardLayer || boardLayer.width !== canvas.width || boardLayer.height !== canvas.height) buildLayers();
   ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -343,9 +419,14 @@ function draw() {
     validMoves.forEach(i => circle(ctx, sx(holes[i]), sy(holes[i]), 5, THEME.hint));
   }
 
+  // Hop trail of the computer's last move (under the marbles, so it shows between holes)
+  if (lastAiMove && lastAiMove.path && !anim) drawTrail(lastAiMove.path);
+
   holes.forEach(h => {
     if (h.piece !== null) ctx.drawImage(marbleSprite[skin(h.piece)], sx(h) - SPRITE_R, sy(h) - SPRITE_R, SPRITE_R * 2, SPRITE_R * 2);
   });
+
+  if (anim) { drawAnim(); return; }
 
   // Highlight the last move done by computer
   if (lastAiMove) {
@@ -422,11 +503,14 @@ function checkAiTurn() {
       const ms = Math.round(performance.now() - t0);
       console.log(`AI ${ENGINE_VERSION} depth ${depth}: ${nodes} nodes, ${ms} ms, score ${bestScore}`);
       if (!best) { statusEl.textContent = 'Computer has no valid moves!'; return; }
-      lastAiMove = { from: best.from, to: best.to };
-      holes[best.to].piece = currentPlayer;
-      holes[best.from].piece = null;
-      logMove(currentPlayer, best.from, best.to, { depth, score: bestScore, nodes, ms });
-      switchTurn();
+      lastAiMove = null;
+      const mover = currentPlayer;
+      animateMove(mover, best.from, best.to, (path) => {
+        if (myGame !== gameId || gameOver) return;
+        lastAiMove = { from: best.from, to: best.to, path };
+        logMove(mover, best.from, best.to, { depth, score: bestScore, nodes, ms });
+        switchTurn();
+      });
     };
 
     for (let i = 0; i < WORKER_COUNT; i++) {
@@ -457,6 +541,8 @@ function switchTurn() {
 }
 
 function endGame(winner, simulated) {
+  // A computer move still in flight (only possible with the simulated win) is put back, not played
+  if (anim) { holes[anim.path[0]].piece = anim.player; anim = null; }
   gameOver = true;
   gameId++; // drop any in-flight AI search
   selectedIdx = null;

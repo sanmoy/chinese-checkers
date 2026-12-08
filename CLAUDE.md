@@ -31,7 +31,7 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 - `engines/vN.js`: one self-contained engine per version, implementing `ENGINE.searchRoot(pieceState, rootMoves, depth, player)`. No DOM.
 - `engines/registry.js`: version list, champion, status, frozen hashes. The UI always plays the champion; hidden test override `?engine=vN`.
 - `worker.js`: generic Web Worker host. Loads `board.js` plus `engines/<engine>.js` from `?engine=vN`.
-- `main.js`: canvas UI (static board and marble images cached per layout, so each frame is cheap; responsive: phones get a full-width view that crops the unused side-triangle tips), input, turn flow, win check, game log and share. Also orchestrates the AI: it splits root moves round-robin into 4 workers and keeps the best result (chunk order, strict comparison, same as the bench).
+- `main.js`: canvas UI (static board and marble images cached per layout, so each frame is cheap; computer moves slide along their rebuilt hop path, ~140 ms per hop, capped ~650 ms, skipped with prefers-reduced-motion, and leave a dotted hop trail; responsive: phones get a full-width view that crops the unused side-triangle tips), input, turn flow, win check, game log and share. Also orchestrates the AI: it splits root moves round-robin into 4 workers and keeps the best result (chunk order, strict comparison, same as the bench).
 - `tools/bench.js`: promotion-gate benchmark. Each engine runs in an isolated VM context; a separate referee copy of `board.js` checks legality and wins.
 - `bench-results/`: raw gate results (`results.csv` plus one markdown table per run). Append new runs; never rewrite old ones.
 - `tools/replay.js`: replays a shared game log (JSON `.txt` or the `CC1;…` WhatsApp text), checks legality and result; `--engine vN` shows what that engine would have played at each human move.
@@ -42,8 +42,7 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 - Every game is logged in memory (`gameLog` in `main.js`, format `cc-game-log/1`): engine + sha, difficulty, human side, device, and each ply `{n, p, by, from, to}` plus AI `depth/score/nodes/ms` or human think time.
 - When the human beats the computer, a panel offers **Share log** (Web Share with a `.txt` file → WhatsApp via the share sheet; needs HTTPS) or **Download log** where file sharing isn't supported, plus **Send as WhatsApp text** (compact `CC1;…` line via `wa.me`).
 - Hidden test trigger: tap the turn/status text 5 times within 3 s (vs Computer) to simulate a human win; the log is marked `"simulated": true`. `?debug=1` also shows a "Simulate win" button.
-- Analyse a received log: `node tools/replay.js <file> --engine v3`.
-- Keep every real human game in `game-logs/` (never edited; indexed with findings in `game-logs/README.md`). They are reference cases for new engines and future training data.
+- Analyse a received log: `node tools/replay.js <file> --engine v3`. Received logs are not stored in the repo.
 
 ## Conventions
 - Board state = `holes[i].piece`: `null`, `1` (Player 1, moves first, bottom→top) or `2` (Player 2, top→bottom).

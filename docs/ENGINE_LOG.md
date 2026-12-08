@@ -4,11 +4,81 @@ Newest first. One entry per benchmark run. Process: [ENGINE_VERSIONING.md](ENGIN
 
 | Version | Status | Summary |
 |---|---|---|
+| v4 | candidate, **work in progress** (not frozen) | v3 + rear-piece pressure (sum of squared distances), stronger straggler penalty, fast internal move generator |
 | v3 | **champion** | v2 + anti-spoiling win rule, hole-aware distance to usable target holes |
 | v2 | retired | Win-distance fix, BFS distance eval + straggler penalty, move ordering |
 | v1 | retired | Original engine: alpha-beta, row-progress eval |
 
 Raw results: `bench-results/` (`results.csv` + one markdown table per run).
+
+---
+
+## v4 (speed fix) vs v3 at depth 5 (Expert) — CANDIDATE, passes on strength and speed (2026-12-08)
+v4 was still unregistered (not frozen), so the speed fix went into v4 itself, at the owner's request.
+
+**Diagnosis:** eval-consistent move ordering saved only ~2.5% of nodes (tested: hole-aware and tip-distance squared ordering, both 372k vs 382k nodes/move). The real cost was move generation in the shared `board.js` (`Set`, `.find()`, `queue.shift()` at every node).
+
+**Change 3 in v4 (speed only):** the engine keeps its own `Int8Array` board and generates moves from a precomputed step/jump table. It produces the same move set **in the same order** as `board.js`, so scores, chosen moves and node counts are unchanged. `board.js` is untouched.
+
+**Equivalence checks (old v4 vs new v4):**
+- 6,400 chunk searches at depths 1–4 on random-playout positions: identical bestMove, bestScore and node count.
+- 4,000 random positions: identical move lists, same order.
+- 48 human-game positions at depth 5: same moves, same nodes.
+- Browser Web Worker (depth 5, opening position): same move and nodes as v3's worker path.
+
+**Gate rerun** (same command, seed 1, 20 openings × 2 colours, 14 parallel jobs): **all 40 games identical** to the first run, move for move.
+
+| Depth | v4 wins (P1 / P2) | v3 wins (P1 / P2) | Draws | v4 ms/move* | v3 ms/move* | Games |
+|---|---|---|---|---|---|---|
+| 5 | **32** (18 / 14) | 6 (4 / 2) | 2 | **594.5** | 1,036.7 | 40 |
+
+\* Contended (14 games at once).
+
+**Controlled speed test** (48 human-game positions, depth 5, sequential):
+
+| | v3 | v4 before fix | **v4 now** |
+|---|---|---|---|
+| ms/move (single thread) | 645 | 739 | **389 (−40% vs v3)** |
+| Est. browser wall time (slowest of 4 chunks) | ~197 ms | ~232 ms | **~121 ms** |
+| Nodes/move | 347,302 | 381,628 | 381,628 |
+| Nodes/ms | 539 | 517 | 982 |
+
+**Verdict:** meets both conditions: more wins (32 vs 6) and faster than v3 at the same depth.
+
+**Owner decision (2026-12-08): keep v4 as a work-in-progress candidate, not frozen.** It is listed in `engines/registry.js` as `candidate` without a sha256 (testable with `?engine=v4`); v3 stays champion. Freeze and re-gate when the work on v4 is finished.
+
+---
+
+## v4 vs v3 at depth 5 (Expert) — first run, before speed fix (superseded) (2026-12-08)
+**Changes in v4** (copy of v3; search and move ordering unchanged):
+1. Rear-piece pressure: eval adds the sum of squared per-piece distances ×0.5, so pieces left behind cost more the farther back they are.
+2. Straggler penalty on the farthest piece raised from ×4 to ×8.
+
+Weights were tuned on a different seed (99, 30 openings, depths 3–4) before the gate; the gate seed (1) was not used for tuning.
+
+Command: sharded `tools/bench.js` logic via a parallel runner (14 jobs), `--a v4 --b v3 --depth 5 --openings 20 --seed 1`; 4 random opening plies; cap 400.
+
+| Depth | v4 wins (P1 / P2) | v3 wins (P1 / P2) | Draws | v4 ms/move | v3 ms/move | Avg plies | Games |
+|---|---|---|---|---|---|---|---|
+| 5 | **32** (18 / 14) | 6 (4 / 2) | 2 | 1,109.8* | 916.5* | 109.3 | 40 |
+
+\* Timed with 14 games running in parallel on one machine (contended), so absolute ms are inflated; the ratio (+21%) is indicative only. Nodes/move were not recorded by the parallel runner.
+
+- **Openings won with both colours:** v4 12 of 20, v3 0 (6 split, 2 one win + one draw). v3's 6 wins: o12, o2, o20, o5 (v4 as P2), o15, o4 (v4 as P1).
+- **Draws:** o3 and o7 (v4 as P2), both at the 400-ply cap.
+
+**Controlled speed test** (48 positions from two human games, depth 5, sequential, single thread, no contention):
+
+| | v3 | v4 | Δ |
+|---|---|---|---|
+| ms/move (single thread, all 4 chunks summed) | 639 | 729 | **+14%** |
+| Estimated browser wall time (slowest of 4 chunks) | ~196 ms | ~227 ms | +16% |
+| Nodes/move | 347,302 | 381,628 | +10% |
+| Nodes/ms | 543 | 524 | −3.5% |
+
+Same move chosen in 33 of 48 positions. Most of the slowdown is a bigger tree (move ordering still sorts by tip distance, which no longer matches the eval); a smaller part is the extra eval cost.
+
+**Status:** v4 clearly wins on strength (32–6, 12 openings won with both colours). It is **not registered or promoted**: the owner requires parity in speed at the same depth. Open decision: accept +14% time, or first build a speed-fixed candidate (e.g. eval-consistent move ordering) and gate that instead.
 
 ---
 
