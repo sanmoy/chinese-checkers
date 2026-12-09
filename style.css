@@ -142,6 +142,28 @@ body.cc-mobile .cc-field { justify-content: space-between; font-size: 15px; }
 body.cc-mobile #cc-controls select { font-size: 16px; padding: 7px 8px; width: 62%; } /* 16px: no iOS zoom */
 body.cc-mobile #cc-controls .cc-btn { font-size: 17px; padding: 10px; }
 
+/* ---------- tablets / desktops in landscape: board fills the height, side panel on the right ---------- */
+/* Panel width and gap are mirrored in main.js (SIDE_PANEL_W, SIDE_GAP). */
+body.cc-wide #cc-wrap {
+  display: grid;
+  grid-template-columns: auto 290px;
+  grid-template-rows: 1fr auto auto 1fr;   /* panel vertically centred beside the board */
+  grid-template-areas: "board ." "board top" "board controls" "board extra";
+  column-gap: 28px;
+  justify-content: center;
+  align-items: start;
+  min-height: 100vh;
+  box-sizing: border-box;
+  padding: 12px 16px;
+}
+body.cc-wide #cc-board { grid-area: board; align-self: center; width: auto; }
+body.cc-wide #cc-top { grid-area: top; margin: 0 0 14px; }
+body.cc-wide #cc-top .cc-icon-btn { position: static; order: 3; margin-top: 10px; }
+body.cc-wide #cc-controls { grid-area: controls; flex-direction: column; align-items: stretch; margin-top: 0; gap: 10px; }
+body.cc-wide .cc-field { justify-content: space-between; }
+body.cc-wide #cc-controls select { width: 64%; }
+body.cc-wide #ctrl-share-again, body.cc-wide #ctrl-simwin { grid-area: extra; justify-self: stretch; align-self: start; }
+
 /* =================== themes =================== */
 
 /* A · Wood & Brass */

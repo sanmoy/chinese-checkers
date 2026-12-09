@@ -96,9 +96,14 @@ function aiDepth() { return parseInt(diffSel.value, 10); }
 // Phones: the turn/status line sits above the board and the controls below it, so the board gets the
 // screen height. The view always shows both home triangles top to bottom and fills the screen width,
 // cropping only the unused side triangles (never narrower than the centre hexagon).
+// Tablets and desktops: the view is the whole star with no empty canvas margin, scaled to fill the space.
+// Portrait: header / board / controls in a column, board as wide as the screen allows.
+// Landscape ("wide"): header and controls move to a side panel, so the board gets the full height.
 const VIEW_DESKTOP = { x: 0, y: 0, w: 660, h: 580 };
 const MOBILE_Y = 26, MOBILE_H = 518;           // y 26..544: both home triangles plus selection halo
 const MOBILE_MIN_W = 320, MOBILE_MAX_W = 436;  // 320 = centre hexagon + margin; 436 = whole star
+const VIEW_STAR = { x: 100, y: MOBILE_Y, w: 460, h: MOBILE_H };   // x 100..560: whole star incl. its rim
+const SIDE_PANEL_W = 290, SIDE_GAP = 28;       // keep in sync with body.cc-wide in style.css
 let view = VIEW_DESKTOP, viewScale = 1, dpr = 1;
 
 function isMobileDevice() {
@@ -109,21 +114,29 @@ function isMobileDevice() {
 
 function layout() {
   const mobile = isMobileDevice();
+  const wide = !mobile && window.innerWidth > window.innerHeight * 1.1;
   document.body.classList.toggle('cc-mobile', mobile);
-  const availW = document.getElementById('cc-board').clientWidth;
+  document.body.classList.toggle('cc-wide', wide);
   dpr = window.devicePixelRatio || 1;
   let cssW, cssH;
   if (mobile) {
+    const availW = document.getElementById('cc-board').clientWidth;
     // Height left for the board after the status line above it and the page padding
     const availH = Math.max(240, window.innerHeight - topEl.offsetHeight - 24);
     viewScale = Math.min(availW / MOBILE_MIN_W, availH / MOBILE_H);
     const w = Math.min(MOBILE_MAX_W, availW / viewScale);
     view = { x: 330 - w / 2, y: MOBILE_Y, w, h: MOBILE_H };
+  } else if (wide) {
+    view = VIEW_STAR;
+    const availW = window.innerWidth - SIDE_PANEL_W - SIDE_GAP - 32;
+    const availH = window.innerHeight - 24;
+    viewScale = Math.max(0.5, Math.min(availW / view.w, availH / view.h));
   } else {
-    // Fit the width; also keep the board within the window height (short windows)
-    const byHeight = Math.max(280, (window.innerHeight - topEl.offsetHeight - 120) * VIEW_DESKTOP.w / VIEW_DESKTOP.h);
-    view = VIEW_DESKTOP;
-    viewScale = Math.min(availW, byHeight, view.w) / view.w;
+    view = VIEW_STAR;
+    const availW = document.getElementById('cc-board').clientWidth;
+    const controlsH = document.getElementById('cc-controls').offsetHeight;
+    const availH = window.innerHeight - topEl.offsetHeight - controlsH - 60;   // paddings + margins
+    viewScale = Math.max(0.5, Math.min(availW / view.w, availH / view.h));
   }
   cssW = Math.floor(view.w * viewScale);
   cssH = Math.round(view.h * viewScale);

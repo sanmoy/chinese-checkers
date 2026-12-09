@@ -36,7 +36,7 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 - `bench-results/`: raw gate results (`results.csv` plus one markdown table per run). Append new runs; never rewrite old ones.
 - `tools/replay.js`: replays a shared game log (JSON `.txt` or the `CC1;…` WhatsApp text), checks legality and result; `--engine vN` shows what that engine would have played at each human move.
 - `themes.js`: visual themes (Wood & Brass = default, Neon Night, Candy Pop): board/marble colours, zone tints, web font. The 🎨 button cycles them (saved in localStorage); `?theme=<name>` forces one. Theme CSS lives in `style.css` under `body.theme-<name>`.
-- `index.html`, `style.css`: UI shell. Header (title, turn, theme button), board, controls (mode, human side, difficulty, restart) below the board; stacked vertically on phones.
+- `index.html`, `style.css`: UI shell. Header (title, turn, theme button), board, controls (mode, human side, difficulty, restart) below the board; stacked vertically on phones. Tablets/desktops draw only the star (no empty canvas margin) scaled to fill the screen; in landscape (`body.cc-wide`) the header and controls move to a side panel so the board gets the full height.
 
 ## Game logs (feedback loop for the engine)
 - Every game is logged in memory (`gameLog` in `main.js`, format `cc-game-log/1`): engine + sha, difficulty, human side, device, and each ply `{n, p, by, from, to}` plus AI `depth/score/nodes/ms` or human think time.
