@@ -1,6 +1,6 @@
 # Analytics (Google Analytics 4)
 
-Status (2026-12-12): code on branch `analytics`, **not published**. GA property created and custom dimensions/metrics **registered** (2026-12-12). Dashboard (Data Studio report) not built yet.
+Status (2026-12-12): **published** (live on nascentsoftware.com/chinese-checkers/, PR #1, asset 20261212a; live hits to G-MLQM8J8CDP verified). GA property created and custom dimensions/metrics **registered** (2026-12-12). Dashboard (Data Studio report) not built yet.
 
 ## Setup
 - Property: **"Chinese Checkers"** (GA account nascentsoftware 362063361, property **569267137**). Web stream "Chinese Checkers Web" (stream 16531358923, `https://nascentsoftware.com`), measurement ID **G-MLQM8J8CDP**. Settings: US, Los Angeles time, USD, Games, Small; objectives: web traffic, engagement & retention. One property per game: Zen Triangle 497513431 (G-0FL4KNG3EN) and Tic Tac Twist 569255835 (G-48VQECMGVK) have their own. Never reuse another game's ID.
