@@ -18,9 +18,38 @@ Answer engine questions from this log; don't redo finished work. Focus moved to 
 - **Parallelism:** engines are single-threaded. `main.js` splits root moves across a fixed **4** Web Workers (not `hardwareConcurrency`); each worker prunes alone, so speedup is ~2–3×. Each extra ply costs ~8–10×, so more cores don't buy a ply. Bench is single-threaded per game; shard with `--opening-start` to use more cores.
 - **Depth vs strength:** never measured (bench pits two engines at the same depth; no per-side depth option). At depth ≥ 5, v3 and v2 tie (see informational run below): eval, not depth, is the bottleneck.
 - **Known gate weakness:** deterministic engines + 4 random plies → the opening often decides the game. Use more openings/plies; report "openings won with both colours".
-- **Open ideas, not started:** transposition table; hop-chain/ladder awareness; worker count from `hardwareConcurrency`; depth-vs-depth bench mode. **Long-term:** AlphaZero-style trained model through the same contract and gate (plain MCTS declined).
+- **Open ideas, not started:** from the human games (below): **hop-aware moves-to-finish evaluation** and **never undo its own last move** (v4 only did the third input, more pressure on back pieces); transposition table; hop-chain/ladder awareness; worker count from `hardwareConcurrency`; depth-vs-depth bench mode. **Long-term:** AlphaZero-style trained model through the same contract and gate (plain MCTS declined).
 
 ---
+
+- **Tools** (added 2026-12-12 from the v4 working scripts): `tools/bench-parallel.js` (gate sharded over all cores, same results as `bench.js`), `tools/speed-test.js` (controlled timing, same positions both engines), `tools/engine-equivalence.js` (proves a speed-only change plays identically). See "How v4 was built" below.
+
+## How v4 was built: inputs, tuning, method (recovered 2026-12-12)
+Written up from the v4 working session (2026-12-08), whose scratch files were never committed.
+
+**Input: two human wins against v3 on Hard (depth 4), 2026-12-08.** The logs themselves are not stored (see CLAUDE.md, Game logs).
+- Game 1 (desktop, 105 plies): the AI led by 14 rows at ply 60 and lost by about 2 moves. Plies 56–80: 4 zero-gain moves and 5 one-row steps when a 2-row gain was available, including the same piece moved back and forth twice (41→39 at ply 68, 39→41 at ply 74). Back pieces at rows 5–6 shuffled sideways.
+- Game 2 (iPhone, Chrome iOS, 4 cores, full JSON log, 105 plies): all 52 AI moves reproduce exactly on the Mac (same move, score and nodes), so phone and desktop play identically, only slower (median 200 ms, max 434 ms per move). The AI led by 21 rows at ply 30 and 15 at ply 70, then finished 4 rows short with 3 pieces outside. It rushed front pieces deep (target tip by ply 22) and left 3 back pieces at home until plies 50–70, which then crawled one step at a time with no ladders. Again a piece moved back and forth (68→67 ply 58, 67→68 ply 64); 4 zero-gain moves and one backward move. Endgame plies 70–100: AI 16 rows, human 33.
+- Proposed inputs for v4: (1) hop-aware moves-to-finish evaluation, (2) never undo its own last move, (3) stronger push on back pieces. **v4 implements only (3).** (1) and (2) are open.
+
+**Weight tuning (before the gate; seed 99, 30 openings × 2 colours, vs v3, same depth).** v4's two new weights were swept on a template copy of v4: `M` = farthest-piece (straggler) weight (v3: 4), `S` = weight of the sum of squared per-piece distances.
+
+| Variant (M, S) | d3: v4 / v3 / draws | d4: v4 / v3 / draws |
+|---|---|---|
+| 4, 0.25 | 41 / 14 / 5 | 45 / 15 / 0 |
+| 4, 0.5 | 39 / 18 / 3 | |
+| 4, 1 | 42 / 17 / 1 | 46 / 9 / 5 |
+| 4, 2 | 35 / 19 / 6 | |
+| 8, 0.25 | 43 / 14 / 3 | 49 / 10 / 1 |
+| **8, 0.5 (chosen = v4)** | **45 / 12 / 3** | **52 / 8 / 0** |
+| 8, 1 | 39 / 14 / 7 | |
+| 8, 2 | 41 / 13 / 6 | 48 / 10 / 2 |
+
+Every variant beat v3, so the gain comes from the idea, not a lucky weight. M = 8, S = 0.5 was best at both depths. The gate then used seed 1, which tuning never touched.
+
+**Method for the speed fix.** Move-ordering experiments saved only ~2.5% of nodes, so the cost was move generation in `board.js`. v4 got its own `Int8Array` board and step/jump tables. `tools/engine-equivalence.js` (then a scratch script) compared the old and new v4 on 6,400 chunk searches plus 4,000 move lists: identical. `tools/speed-test.js --logs <the two human games> --depth 5` gives the numbers below; re-run on 2026-12-12 it reproduced them (v4 380 vs v3 640 ms/move, 381,628 vs 347,302 nodes/move).
+
+**To resume v4:** edit `engines/v4.js` (still unfrozen). After any change run, in order: `tools/engine-equivalence.js` if the change should not alter play; `tools/bench-parallel.js --a v4 --b v3` at depths 1–5 (the gate matrix); `tools/speed-test.js --a v4 --b v3 --depth 5`. Log here, then freeze (sha256 in `engines/registry.js`) and promote if it passes. A behaviour change after freezing means a new `engines/v5.js`.
 
 ## v4 (speed fix) vs v3 at depth 5 (Expert) — CANDIDATE, passes on strength and speed (2026-12-08)
 v4 was still unregistered (not frozen), so the speed fix went into v4 itself, at the owner's request.
