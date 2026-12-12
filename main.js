@@ -52,14 +52,11 @@ function applyTheme(name) {
   THEME_NAME = CC_THEMES[name] ? name : CC_DEFAULT_THEME;
   THEME = CC_THEMES[THEME_NAME];
   THEME_ORDER.forEach(t => document.body.classList.toggle('theme-' + t, t === THEME_NAME));
-  if (THEME.font && !loadedFonts.has(THEME.font.css)) {
-    // Web font, non-blocking (display=swap): the game is usable before it arrives
-    loadedFonts.add(THEME.font.css);
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?' + THEME.font.css + '&display=swap';
-    document.head.appendChild(link);
-    if (document.fonts) link.onload = () => document.fonts.ready.then(() => layout());
+  if (THEME.font && !loadedFonts.has(THEME.font.family) && document.fonts) {
+    // Bundled font (fonts/fonts.css), non-blocking (display=swap): the game is usable before it arrives.
+    // Re-layout once it has loaded, since the title height changes the board size.
+    loadedFonts.add(THEME.font.family);
+    document.fonts.load('700 20px "' + THEME.font.family + '"').then(() => layout(), () => {});
   }
 }
 applyTheme(URL_PARAMS.get('theme') || savedTheme());
@@ -68,6 +65,7 @@ function nextTheme() {
   const name = THEME_ORDER[(THEME_ORDER.indexOf(THEME_NAME) + 1) % THEME_ORDER.length];
   applyTheme(name);
   try { localStorage.setItem('cc-theme', name); } catch (e) {}
+  track('theme_change', { theme: name });
   // Recolour: turn text, board layer, marbles
   if (gameOver && gameLog && gameLog.winner) turnEl.style.color = THEME.p[skin(gameLog.winner)].text;
   else turnEl.style.color = THEME.p[skin(currentPlayer)].text;
@@ -203,8 +201,84 @@ function compactLog() {
     ';m=' + L.moves.map(m => m.from + '-' + m.to).join('.');
 }
 
+// ---------- analytics (Google Analytics 4, own "Chinese Checkers" property) ----------
+// index.html loads gtag.js only on nascentsoftware.com; elsewhere events just go to window.dataLayer.
+// ?analytics=debug also logs them to the console. Event and parameter list: docs/ANALYTICS.md (keep in sync).
+// A game "starts" on the human's first move, so page loads, setting changes and the computer's opening
+// move (when the human plays second) are not counted. Simulated wins (test trigger) are never reported.
+const GAME_NAME = 'Chinese Checkers';
+// web = the website (gtag.js); extension = Chrome Web Store build (extension/analytics.js, Measurement Protocol)
+const PLATFORM = location.protocol === 'chrome-extension:' ? 'extension' : 'web';
+const ANALYTICS_DEBUG = /[?&]analytics=debug/.test(location.search);
+let stats = null;   // {startedAt, ctx, gamesPlayed, reported}; null until the human's first move
+
+function track(name, params) {
+  const p = Object.assign({ game_name: GAME_NAME, platform: PLATFORM }, params);
+  try { if (typeof gtag === 'function') gtag('event', name, p); } catch (e) { /* analytics must never break the game */ }
+  if (ANALYTICS_DEBUG) console.log('[analytics]', name, p);
+}
+
+// Lifetime games started in this browser (stays on the device; not personal data).
+function bumpGamesPlayed() {
+  let n = 1;
+  try { n = (parseInt(localStorage.getItem('cc-games') || '0', 10) || 0) + 1; localStorage.setItem('cc-games', String(n)); } catch (e) {}
+  return n;
+}
+
+// Settings frozen at game_start. Mode and side lock once the human moves; difficulty may still change.
+function gameContext() {
+  const pvai = gameMode === 'pvai';
+  return {
+    mode: pvai ? 'vs_computer' : 'vs_human',
+    difficulty: pvai ? DIFFICULTY_NAMES[aiDepth()].toLowerCase() : 'none',
+    player_side: pvai ? (humanPlayer === 1 ? 'first' : 'second') : 'both',
+    engine: pvai ? ENGINE_VERSION : 'none',
+    theme: THEME_NAME,
+  };
+}
+
+// Move counts and timings, derived from the game log.
+function gameNumbers() {
+  const ms = gameLog.moves.filter(m => m.by === 'ai').map(m => m.ms);
+  const n = {
+    moves: gameLog.moves.length,                                     // plies, both sides
+    player_moves: gameLog.moves.filter(m => m.by === 'human').length,
+    duration_sec: Math.round((Date.now() - stats.startedAt) / 1000),
+    games_played: stats.gamesPlayed,
+  };
+  if (gameMode === 'pvai') {
+    n.ai_avg_ms = ms.length ? Math.round(ms.reduce((a, b) => a + b, 0) / ms.length) : 0;
+    n.difficulty_changed = DIFFICULTY_NAMES[aiDepth()].toLowerCase() === stats.ctx.difficulty ? 'no' : 'yes';
+  }
+  return n;
+}
+
+function trackGameStart() {
+  stats = { startedAt: Date.now(), ctx: gameContext(), gamesPlayed: bumpGamesPlayed(), reported: false };
+  track('game_start', Object.assign({}, stats.ctx, { games_played: stats.gamesPlayed }));
+}
+
+function trackGameEnd(winner) {
+  if (!stats || stats.reported) return;
+  stats.reported = true;
+  const result = gameMode === 'pvai' ? (winner === humanPlayer ? 'win' : 'loss') : 'p' + winner + '_win';
+  track('game_end', Object.assign({}, stats.ctx, { result }, gameNumbers()));
+}
+
+// A game left unfinished: Restart / mode or side change ('new_game'), or leaving the page ('page_closed').
+function trackAbandoned(how) {
+  if (!stats || stats.reported || gameOver) return;
+  stats.reported = true;
+  const p = Object.assign({}, stats.ctx, { how }, gameNumbers());
+  if (how === 'page_closed') p.transport_type = 'beacon'; // still delivered while the page unloads
+  track('game_abandoned', p);
+}
+window.addEventListener('pagehide', () => trackAbandoned('page_closed'));
+
 // ---------- game flow ----------
 function resetGame() {
+  trackAbandoned('new_game');
+  stats = null;
   holes.forEach(h => {
     h.piece = null;
     if (h.zone === 4) h.piece = 1; // blue bottom
@@ -564,6 +638,7 @@ function endGame(winner, simulated) {
   gameLog.winner = winner;
   gameLog.simulated = simulated;
   gameLog.result = gameMode === 'pvai' ? (winner === humanPlayer ? 'human_win' : 'ai_win') : 'p' + winner + '_win';
+  if (simulated) { if (stats) stats.reported = true; } else trackGameEnd(winner);
   turnEl.textContent = gameMode === 'pvai' ? (winner === humanPlayer ? 'You win!' : 'Computer wins!') : `${PLAYERS2[winner].name} wins!`;
   turnEl.style.color = THEME.p[skin(winner)].text;
   statusEl.textContent = 'Game over. Press Restart to play again.';
@@ -602,6 +677,7 @@ function handleInput(px, py) {
       holes[idx].piece = holes[from].piece;
       holes[from].piece = null;
       logMove(currentPlayer, from, idx, { ms: Math.round(performance.now() - turnStartedAt) });
+      if (!stats) trackGameStart();
       switchTurn();
       return;
     } else {
@@ -692,9 +768,11 @@ function shareAsWhatsAppText() {
   window.open('https://wa.me/?text=' + encodeURIComponent(msg), '_blank', 'noopener');
 }
 
-document.getElementById('btn-share').addEventListener('click', shareLog);
-document.getElementById('btn-download').addEventListener('click', downloadLog);
-document.getElementById('btn-wa-text').addEventListener('click', shareAsWhatsAppText);
+// log_share is skipped for simulated wins (test trigger)
+const trackShare = method => { if (!gameLog.simulated) track('log_share', { method, difficulty: DIFFICULTY_NAMES[gameLog.difficultyAtStart].toLowerCase() }); };
+document.getElementById('btn-share').addEventListener('click', () => { trackShare(canShareFile() ? 'share_file' : 'download'); shareLog(); });
+document.getElementById('btn-download').addEventListener('click', () => { trackShare('download'); downloadLog(); });
+document.getElementById('btn-wa-text').addEventListener('click', () => { trackShare('whatsapp_text'); shareAsWhatsAppText(); });
 document.getElementById('btn-again').addEventListener('click', resetGame);
 document.getElementById('btn-close').addEventListener('click', () => {
   hideResult();
