@@ -52,14 +52,11 @@ function applyTheme(name) {
   THEME_NAME = CC_THEMES[name] ? name : CC_DEFAULT_THEME;
   THEME = CC_THEMES[THEME_NAME];
   THEME_ORDER.forEach(t => document.body.classList.toggle('theme-' + t, t === THEME_NAME));
-  if (THEME.font && !loadedFonts.has(THEME.font.css)) {
-    // Web font, non-blocking (display=swap): the game is usable before it arrives
-    loadedFonts.add(THEME.font.css);
-    const link = document.createElement('link');
-    link.rel = 'stylesheet';
-    link.href = 'https://fonts.googleapis.com/css2?' + THEME.font.css + '&display=swap';
-    document.head.appendChild(link);
-    if (document.fonts) link.onload = () => document.fonts.ready.then(() => layout());
+  if (THEME.font && !loadedFonts.has(THEME.font.family) && document.fonts) {
+    // Bundled font (fonts/fonts.css), non-blocking (display=swap): the game is usable before it arrives.
+    // Re-layout once it has loaded, since the title height changes the board size.
+    loadedFonts.add(THEME.font.family);
+    document.fonts.load('700 20px "' + THEME.font.family + '"').then(() => layout(), () => {});
   }
 }
 applyTheme(URL_PARAMS.get('theme') || savedTheme());
@@ -210,11 +207,13 @@ function compactLog() {
 // A game "starts" on the human's first move, so page loads, setting changes and the computer's opening
 // move (when the human plays second) are not counted. Simulated wins (test trigger) are never reported.
 const GAME_NAME = 'Chinese Checkers';
+// web = the website (gtag.js); extension = Chrome Web Store build (extension/analytics.js, Measurement Protocol)
+const PLATFORM = location.protocol === 'chrome-extension:' ? 'extension' : 'web';
 const ANALYTICS_DEBUG = /[?&]analytics=debug/.test(location.search);
 let stats = null;   // {startedAt, ctx, gamesPlayed, reported}; null until the human's first move
 
 function track(name, params) {
-  const p = Object.assign({ game_name: GAME_NAME }, params);
+  const p = Object.assign({ game_name: GAME_NAME, platform: PLATFORM }, params);
   try { if (typeof gtag === 'function') gtag('event', name, p); } catch (e) { /* analytics must never break the game */ }
   if (ANALYTICS_DEBUG) console.log('[analytics]', name, p);
 }

@@ -1,0 +1,15 @@
+/* Theme fonts, bundled (Latin subset) so the game needs no third-party requests and works offline,
+   which the Chrome extension also requires. Source: Google Fonts; licence: SIL Open Font License 1.1 (fonts/LICENSE.md).
+   Browsers download a file only when text actually uses that family, so only the active theme's font loads. */
+@font-face { font-family: 'Fredoka'; font-style: normal; font-weight: 300 700; font-display: swap;
+  src: url(fredoka-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Baloo 2'; font-style: normal; font-weight: 400 800; font-display: swap;
+  src: url(baloo2-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 400; font-display: swap;
+  src: url(chakra-petch-400-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 500; font-display: swap;
+  src: url(chakra-petch-500-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 600; font-display: swap;
+  src: url(chakra-petch-600-latin.woff2) format('woff2'); }
+@font-face { font-family: 'Chakra Petch'; font-style: normal; font-weight: 700; font-display: swap;
+  src: url(chakra-petch-700-latin.woff2) format('woff2'); }

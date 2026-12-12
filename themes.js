@@ -14,7 +14,7 @@ var CC_THEMES = {
   // A: warm wooden board, brass holes, rounded friendly font
   wood: {
     label: 'A · Wood & Brass',
-    font: { family: 'Fredoka', css: 'family=Fredoka:wght@400;500;600;700' },
+    font: { family: 'Fredoka' },
     plate: '#c98d4f', plateEdge: '#8a5a2b',
     hole: '#7a4a1f', holeEdge: 'rgba(0,0,0,0.25)', holeShade: 'rgba(0,0,0,0.45)', holeLight: 'rgba(255,220,170,0.25)',
     zone: { 1: 'rgba(250,204,21,0.55)', 4: 'rgba(37,99,235,0.45)',
@@ -31,7 +31,7 @@ var CC_THEMES = {
   // B: dark night board with glowing marbles, techy font
   neon: {
     label: 'B · Neon Night',
-    font: { family: 'Chakra Petch', css: 'family=Chakra+Petch:wght@400;500;600;700' },
+    font: { family: 'Chakra Petch' },
     plate: '#1b2140', plateEdge: '#3b4a8a',
     hole: '#0d1126', holeEdge: 'rgba(120,140,255,0.35)', holeShade: 'rgba(0,0,0,0.5)', holeLight: 'rgba(120,140,255,0.12)',
     zone: { 1: 'rgba(255,200,40,0.35)', 4: 'rgba(60,140,255,0.4)',
@@ -48,7 +48,7 @@ var CC_THEMES = {
   // C: bright candy colours, bubbly font
   candy: {
     label: 'C · Candy Pop',
-    font: { family: 'Baloo 2', css: 'family=Baloo+2:wght@500;600;700;800' },
+    font: { family: 'Baloo 2' },
     plate: '#ffffff', plateEdge: '#ffc9e3',
     hole: '#f3e8ff', holeEdge: 'rgba(168,85,247,0.25)', holeShade: 'rgba(124,58,237,0.18)', holeLight: 'rgba(255,255,255,0.6)',
     zone: { 1: 'rgba(253,186,116,0.6)', 4: 'rgba(125,211,252,0.6)',

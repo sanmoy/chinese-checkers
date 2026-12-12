@@ -26,6 +26,8 @@ node tools/bench.js --a v2 --b v1 --depths 1,2,3 --openings 10
 The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/chinese-checkers/ (custom domain comes from the `sanmoy.github.io` repo). Pushing to `main` deploys.
 **On every deploy, bump the `?v=` asset version in `index.html`.** `main.js` forwards it to the workers and engines. GitHub caches for 10 minutes, and without the bump browsers can mix old and new files.
 
+The same files also ship as a **Chrome Web Store extension** (Games category): `tools/build-extension.sh` packages them with `extension/` into `dist/`. Full process, listing text and MV3 rules: @docs/CHROME_EXTENSION.md. MV3 means **no inline `<script>`, no inline `on…=` handlers, no remote scripts or fonts** in `index.html`/`main.js`; the build script enforces it.
+
 ## Files
 - `board.js`: **shared rules / referee**. Board geometry (121 holes, `rowData`), zones, `neighbors` adjacency, legal move generation. Used by the UI, every engine and the bench. Change it only for genuine rules bugs.
 - `engines/vN.js`: one self-contained engine per version, implementing `ENGINE.searchRoot(pieceState, rootMoves, depth, player)`. No DOM.
@@ -35,8 +37,11 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 - `tools/bench.js`: promotion-gate benchmark. Each engine runs in an isolated VM context; a separate referee copy of `board.js` checks legality and wins.
 - `bench-results/`: raw gate results (`results.csv` plus one markdown table per run). Append new runs; never rewrite old ones.
 - `tools/replay.js`: replays a shared game log (JSON `.txt` or the `CC1;…` WhatsApp text), checks legality and result; `--engine vN` shows what that engine would have played at each human move.
-- `themes.js`: visual themes (Wood & Brass = default, Neon Night, Candy Pop): board/marble colours, zone tints, web font. The 🎨 button cycles them (saved in localStorage); `?theme=<name>` forces one. Theme CSS lives in `style.css` under `body.theme-<name>`.
+- `themes.js`: visual themes (Wood & Brass = default, Neon Night, Candy Pop): board/marble colours, zone tints, font (bundled in `fonts/`). The 🎨 button cycles them (saved in localStorage); `?theme=<name>` forces one. Theme CSS lives in `style.css` under `body.theme-<name>`.
+- `fonts/`: bundled theme fonts (`fonts.css` + Latin woff2, OFL). No Google Fonts requests.
+- `extension/`, `store/`, `tools/build-extension.sh`, `tools/store-art.*`: Chrome Web Store build, icons and listing images (docs/CHROME_EXTENSION.md).
 - `docs/ANALYTICS.md`: Google Analytics 4 (own "Chinese Checkers" property; one property per game), events and parameters, custom definitions to register. **Update it when changing events in `main.js`.** gtag loads only on nascentsoftware.com; test locally with `?analytics=debug` and read `window.dataLayer`.
+- `privacy.html`: privacy policy (website + extension; the store listing links it). Update it whenever analytics change.
 - `index.html`, `style.css`: UI shell. Header (title, turn, theme button), board, controls (mode, human side, difficulty, restart) below the board; stacked vertically on phones. Tablets/desktops draw only the star (no empty canvas margin) scaled to fill the screen; in landscape (`body.cc-wide`) the header and controls move to a side panel so the board gets the full height.
 
 ## Game logs (feedback loop for the engine)
@@ -58,5 +63,5 @@ The live site is GitHub Pages from `main` (root) at https://nascentsoftware.com/
 Hand-built engines (v1, v2, …) set a baseline. The goal is an **AlphaZero-style engine with a trained model**, entering through the same contract and gate. Plain MCTS is deliberately skipped: the analysis showed no big gain over alpha-beta.
 
 ## Working agreements
-- Keep it dependency-free and static (deployable to GitHub Pages).
+- Keep it dependency-free and static (deployable to GitHub Pages and packable as an MV3 extension).
 - Report engine changes with numbers from `tools/bench.js`, never from impressions.

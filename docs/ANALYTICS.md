@@ -5,15 +5,25 @@ Status (2026-12-12): **published** (live on nascentsoftware.com/chinese-checkers
 ## Setup
 - Property: **"Chinese Checkers"** (GA account nascentsoftware 362063361, property **569267137**). Web stream "Chinese Checkers Web" (stream 16531358923, `https://nascentsoftware.com`), measurement ID **G-MLQM8J8CDP**. Settings: US, Los Angeles time, USD, Games, Small; objectives: web traffic, engagement & retention. One property per game: Zen Triangle 497513431 (G-0FL4KNG3EN) and Tic Tac Twist 569255835 (G-48VQECMGVK) have their own. Never reuse another game's ID.
 - Uses the plain gtag.js G- ID. During stream setup GA offered to reuse the Zen Triangle tag found on the site, then a GTM container (GTM-KCN5VNPT); both were declined (never published).
-- `index.html` loads gtag.js **only on `nascentsoftware.com`**. Elsewhere `gtag()` just appends to `window.dataLayer` (nothing is sent), so local testing never pollutes the reports.
+- Transport lives in `analytics.js` (a file, not an inline `<script>`, so `index.html` also works in the Chrome extension). On the website it loads gtag.js **only on `nascentsoftware.com`**. Elsewhere `gtag()` just appends to `window.dataLayer` (nothing is sent), so local testing never pollutes the reports.
 - `?analytics=debug`: on any host, logs each event to the console; on the live site it also sets `debug_mode`, so the browser shows up in GA Admin → DebugView.
-- Code: the "analytics" section of `main.js` (`track`, `trackGameStart`, `trackGameEnd`, `trackAbandoned`), plus hooks in `resetGame`, `handleInput`, `endGame`, `nextTheme` and the share buttons. Keep this file in sync with it.
+- Events: the "analytics" section of `main.js` (`track`, `trackGameStart`, `trackGameEnd`, `trackAbandoned`), plus hooks in `resetGame`, `handleInput`, `endGame`, `nextTheme` and the share buttons. Keep this file in sync with it.
+
+## Chrome extension (same property, `platform: extension`)
+Decision 2026-12-12: the Chrome Web Store build reports to this same property; every event carries `platform` (`web` / `extension`), registered as the **Platform** dimension.
+- MV3 forbids gtag.js (remote code), so the extension build (`tools/build-extension.sh`) packages `extension/analytics.js` as `analytics.js`. It defines `gtag()` and posts each event to the **GA4 Measurement Protocol** (`/mp/collect`, `navigator.sendBeacon`, no extension permissions). `main.js` is identical in both builds.
+- The Measurement Protocol collects nothing automatically. The sender adds a `page_view` on open, `session_id` (new after 30 min idle), `engagement_time_msec` (foreground time since the last event), `language`, `screen_resolution`, and an anonymous `client_id` in localStorage `cc-cid`. Expect fewer automatic fields than the website (e.g. check that country appears in Realtime).
+- Needs a **Measurement Protocol API secret** (stream → Measurement Protocol API secrets). It ships inside the extension, so anyone can read it; worst case is junk events, and the secret can be rotated.
+- `?analytics=debug` logs and marks events `debug_mode`; `?analytics=dry` logs without sending. The build fails if the package contains gtag.js, and warns while the secret is unset.
+- Store listing: data usage must declare analytics (no longer "collects nothing"), and the listing needs a privacy policy URL.
 
 ## Collected automatically by GA (no code)
-Country/city (from IP; GA does not store the IP), device category, OS, browser, screen size, language, new vs returning user, sessions, engagement time, page views, traffic source.
+Website only (gtag.js); the extension sends what is listed above. Country/city (from IP; GA does not store the IP), device category, OS, browser, screen size, language, new vs returning user, sessions, engagement time, page views, traffic source.
 
 ## Game events (all carry `game_name: "Chinese Checkers"`)
 A game "starts" on the **human's first move**. Page loads, setting changes and the computer's opening move (when the human plays second) are not counted. **Simulated wins** (the hidden test trigger) send no `game_end` or `log_share`.
+
+Every event also carries `platform` (`web` / `extension`).
 
 | Event | When | Parameters |
 |---|---|---|
@@ -35,7 +45,7 @@ Parameter values:
 
 ## Registered in GA (Chinese Checkers property → Admin → Custom definitions), 2026-12-12
 Custom definitions only apply to data received **after** they are registered, so register any new parameter before publishing it.
-- Event-scoped dimensions (GA name → parameter): Game Mode → `mode`, Difficulty → `difficulty`, Player Side → `player_side`, Engine → `engine`, Theme → `theme`, Game Result → `result`, Abandon How → `how`, Difficulty Changed → `difficulty_changed`, Share Method → `method`.
+- Event-scoped dimensions (GA name → parameter): Platform → `platform` (added later on 2026-12-12), Game Mode → `mode`, Difficulty → `difficulty`, Player Side → `player_side`, Engine → `engine`, Theme → `theme`, Game Result → `result`, Abandon How → `how`, Difficulty Changed → `difficulty_changed`, Share Method → `method`.
 - Custom metrics: Game Moves → `moves` (standard), Player Moves → `player_moves` (standard), Games Played → `games_played` (standard; use Max, not Sum), Game Duration → `duration_sec` (seconds), AI Think Time → `ai_avg_ms` (milliseconds; use Average).
 - `game_name` is sent but not registered (the property only holds this game).
 
