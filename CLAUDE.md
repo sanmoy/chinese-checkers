@@ -40,6 +40,7 @@ The same files also ship as a **Chrome Web Store extension** (Games category): `
 - `themes.js`: visual themes (Wood & Brass = default, Neon Night, Candy Pop): board/marble colours, zone tints, font (bundled in `fonts/`). The 🎨 button cycles them (saved in localStorage); `?theme=<name>` forces one. Theme CSS lives in `style.css` under `body.theme-<name>`.
 - `fonts/`: bundled theme fonts (`fonts.css` + Latin woff2, OFL). No Google Fonts requests.
 - `extension/`, `store/`, `tools/build-extension.sh`, `tools/store-art.*`: Chrome Web Store build, icons and listing images (docs/CHROME_EXTENSION.md).
+- `docs/ANALYTICS.md`: Google Analytics 4 (own "Chinese Checkers" property; one property per game), events and parameters, custom definitions to register. **Update it when changing events in `main.js`.** gtag loads only on nascentsoftware.com; test locally with `?analytics=debug` and read `window.dataLayer`.
 - `privacy.html`: privacy policy (website + extension; the store listing links it). Update it whenever analytics change.
 - `index.html`, `style.css`: UI shell. Header (title, turn, theme button), board, controls (mode, human side, difficulty, restart) below the board; stacked vertically on phones. Tablets/desktops draw only the star (no empty canvas margin) scaled to fill the screen; in landscape (`body.cc-wide`) the header and controls move to a side panel so the board gets the full height.
 

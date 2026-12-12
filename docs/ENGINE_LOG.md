@@ -11,6 +11,15 @@ Newest first. One entry per benchmark run. Process: [ENGINE_VERSIONING.md](ENGIN
 
 Raw results: `bench-results/` (`results.csv` + one markdown table per run).
 
+## Where things stand (2026-12-12) — engine work PAUSED by the owner
+Answer engine questions from this log; don't redo finished work. Focus moved to analytics ([ANALYTICS.md](ANALYTICS.md)).
+- **Live in the UI:** v3 (champion). Difficulty = depth: Beginner 1 … Expert 5 (default). ~200 ms per Expert move in the browser.
+- **v4** (WIP candidate, not frozen, `?engine=v4`): beat v3 **32–6 (2 draws)** at depth 5 and is ~40% faster per node. Owner chose not to promote yet. To finish: freeze it (sha256 in registry), run the full gate (depth matrix, both colours), log, promote.
+- **Parallelism:** engines are single-threaded. `main.js` splits root moves across a fixed **4** Web Workers (not `hardwareConcurrency`); each worker prunes alone, so speedup is ~2–3×. Each extra ply costs ~8–10×, so more cores don't buy a ply. Bench is single-threaded per game; shard with `--opening-start` to use more cores.
+- **Depth vs strength:** never measured (bench pits two engines at the same depth; no per-side depth option). At depth ≥ 5, v3 and v2 tie (see informational run below): eval, not depth, is the bottleneck.
+- **Known gate weakness:** deterministic engines + 4 random plies → the opening often decides the game. Use more openings/plies; report "openings won with both colours".
+- **Open ideas, not started:** transposition table; hop-chain/ladder awareness; worker count from `hardwareConcurrency`; depth-vs-depth bench mode. **Long-term:** AlphaZero-style trained model through the same contract and gate (plain MCTS declined).
+
 ---
 
 ## v4 (speed fix) vs v3 at depth 5 (Expert) — CANDIDATE, passes on strength and speed (2026-12-08)

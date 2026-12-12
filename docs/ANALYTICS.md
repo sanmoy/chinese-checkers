@@ -11,7 +11,7 @@ Status (2026-12-12): **published** (live on nascentsoftware.com/chinese-checkers
 
 ## Chrome extension (same property, `platform: extension`)
 Decision 2026-12-12: the Chrome Web Store build reports to this same property; every event carries `platform` (`web` / `extension`), registered as the **Platform** dimension.
-- MV3 forbids gtag.js (remote code), so the extension build (`tools/build-extension.sh`, on the `chrome-extension` branch) packages `extension/analytics.js` as `analytics.js`. It defines `gtag()` and posts each event to the **GA4 Measurement Protocol** (`/mp/collect`, `navigator.sendBeacon`, no extension permissions). `main.js` is identical in both builds.
+- MV3 forbids gtag.js (remote code), so the extension build (`tools/build-extension.sh`) packages `extension/analytics.js` as `analytics.js`. It defines `gtag()` and posts each event to the **GA4 Measurement Protocol** (`/mp/collect`, `navigator.sendBeacon`, no extension permissions). `main.js` is identical in both builds.
 - The Measurement Protocol collects nothing automatically. The sender adds a `page_view` on open, `session_id` (new after 30 min idle), `engagement_time_msec` (foreground time since the last event), `language`, `screen_resolution`, and an anonymous `client_id` in localStorage `cc-cid`. Expect fewer automatic fields than the website (e.g. check that country appears in Realtime).
 - Needs a **Measurement Protocol API secret** (stream → Measurement Protocol API secrets). It ships inside the extension, so anyone can read it; worst case is junk events, and the secret can be rotated.
 - `?analytics=debug` logs and marks events `debug_mode`; `?analytics=dry` logs without sending. The build fails if the package contains gtag.js, and warns while the secret is unset.
