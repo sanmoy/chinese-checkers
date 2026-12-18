@@ -35,7 +35,7 @@
   <ul>
     <li>mode (vs computer or vs human), difficulty, which side you play, computer engine version, theme;</li>
     <li>the result, number of moves, game length, the computer's average thinking time, and how many games
-      have been started on this device;</li>
+      have been started on this device, and per-game counts (started, won, lost, left unfinished);</li>
     <li>whether you used a share button after a win, and which one (not what you shared);</li>
     <li>whether the event came from the website or the Chrome extension.</li>
   </ul>
@@ -50,12 +50,15 @@
     <tr><td>Chrome extension</td><td>Google Analytics Measurement Protocol (events posted directly; no Google script runs)</td>
       <td>A random number kept in the extension's local storage</td></tr>
   </table>
+  <p>Both versions also send an anonymous <strong>player ID</strong> (a random code such as <code>PW2SHP2AM</code>,
+    created on your first visit and kept in local storage) so we can see how many games each player plays and wins.
+    It identifies a browser or extension install, not a person: clearing site data gives a new one.</p>
   <p>We do <strong>not</strong> collect your name, email address, contacts, browsing history, precise location,
     or anything you type. The game has no login.</p>
 
   <h2>Stored only on your device</h2>
   <ul>
-    <li>Your chosen theme, the number of games you have started, and the analytics identifier and session
+    <li>Your chosen theme, the number of games you have started, the player ID, and the analytics identifier and session
       (browser local storage).</li>
     <li>Game logs (the moves of a game) are kept in memory while you play. They leave your device only if
       <em>you</em> press <em>Share log</em>, <em>Download log</em> or <em>Send as WhatsApp text</em>, and then they go

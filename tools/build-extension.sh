@@ -52,7 +52,7 @@ fi
 
 # ---- assemble ----
 rm -rf "$OUT" && mkdir -p "$OUT/engines" "$OUT/fonts" "$OUT/icons"
-cp index.html style.css board.js main.js themes.js worker.js "$OUT/"
+cp index.html player.js style.css board.js main.js themes.js worker.js "$OUT/"
 cp fonts/fonts.css fonts/*.woff2 fonts/LICENSE.md "$OUT/fonts/"
 cp extension/manifest.json extension/background.js "$OUT/"
 # Analytics: the website's analytics.js loads gtag.js (remote code, forbidden in MV3). Ship the Measurement

@@ -213,7 +213,7 @@ const ANALYTICS_DEBUG = /[?&]analytics=debug/.test(location.search);
 let stats = null;   // {startedAt, ctx, gamesPlayed, reported}; null until the human's first move
 
 function track(name, params) {
-  const p = Object.assign({ game_name: GAME_NAME, platform: PLATFORM }, params);
+  const p = Object.assign({ game_name: GAME_NAME, platform: PLATFORM, player_id: window.CC_PLAYER_ID || 'none' }, params);
   try { if (typeof gtag === 'function') gtag('event', name, p); } catch (e) { /* analytics must never break the game */ }
   if (ANALYTICS_DEBUG) console.log('[analytics]', name, p);
 }
@@ -255,21 +255,24 @@ function gameNumbers() {
 
 function trackGameStart() {
   stats = { startedAt: Date.now(), ctx: gameContext(), gamesPlayed: bumpGamesPlayed(), reported: false };
-  track('game_start', Object.assign({}, stats.ctx, { games_played: stats.gamesPlayed }));
+  // games_started / wins / losses / abandons: per-event counts, custom metrics for the per-player table
+  track('game_start', Object.assign({}, stats.ctx, { games_played: stats.gamesPlayed, games_started: 1 }));
 }
 
 function trackGameEnd(winner) {
   if (!stats || stats.reported) return;
   stats.reported = true;
   const result = gameMode === 'pvai' ? (winner === humanPlayer ? 'win' : 'loss') : 'p' + winner + '_win';
-  track('game_end', Object.assign({}, stats.ctx, { result }, gameNumbers()));
+  const pvai = gameMode === 'pvai';
+  track('game_end', Object.assign({}, stats.ctx, { result }, gameNumbers(),
+    { wins: pvai && result === 'win' ? 1 : 0, losses: pvai && result === 'loss' ? 1 : 0 }));
 }
 
 // A game left unfinished: Restart / mode or side change ('new_game'), or leaving the page ('page_closed').
 function trackAbandoned(how) {
   if (!stats || stats.reported || gameOver) return;
   stats.reported = true;
-  const p = Object.assign({}, stats.ctx, { how }, gameNumbers());
+  const p = Object.assign({}, stats.ctx, { how }, gameNumbers(), { abandons: 1 });
   if (how === 'page_closed') p.transport_type = 'beacon'; // still delivered while the page unloads
   track('game_abandoned', p);
 }

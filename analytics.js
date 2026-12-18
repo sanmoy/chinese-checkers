@@ -14,6 +14,7 @@ function gtag() { dataLayer.push(arguments); }
   ga.src = 'https://www.googletagmanager.com/gtag/js?id=' + GA_ID;
   document.head.appendChild(ga);
   gtag('js', new Date());
+  gtag('set', 'user_properties', { player_id: window.CC_PLAYER_ID });   // player.js
   // ?analytics=debug shows this browser's events in Analytics > Admin > DebugView
   gtag('config', GA_ID, /[?&]analytics=debug/.test(location.search) ? { debug_mode: true } : {});
 })();
