@@ -61,9 +61,12 @@
       screen_resolution: screen.width + 'x' + screen.height,
     });
     delete p.transport_type;   // gtag-only option; the Measurement Protocol always posts in the background
-    if (DEBUG) { p.debug_mode = 1; console.log('[analytics:mp]', name, p); }
+    if (DEBUG) { p.debug_mode = 1; console.log('[analytics:mp]', name, p, window.CC_PLAYER_ID); }
     if (DRY) return;
-    var body = JSON.stringify({ client_id: clientId(), events: [{ name: name, params: p }] });
+    var body = { client_id: clientId(), events: [{ name: name, params: p }] };
+    // player.js: same anonymous player ID as the website build, as the user property player_id
+    if (window.CC_PLAYER_ID) body.user_properties = { player_id: { value: window.CC_PLAYER_ID } };
+    body = JSON.stringify(body);
     try {
       // sendBeacon needs no host permission and survives the tab closing (game_abandoned on pagehide)
       if (!(navigator.sendBeacon && navigator.sendBeacon(ENDPOINT, body))) {
