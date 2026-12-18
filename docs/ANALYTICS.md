@@ -1,6 +1,6 @@
 # Analytics (Google Analytics 4)
 
-Status (2026-12-12): **published** (live on nascentsoftware.com/chinese-checkers/, PR #1, asset 20261212a; live hits to G-MLQM8J8CDP verified). GA property created and custom dimensions/metrics **registered** (2026-12-12). Dashboard (Data Studio report) not built yet.
+Status (2026-12-12): **published** (live on nascentsoftware.com/chinese-checkers/, PR #1, asset 20261212a; live hits to G-MLQM8J8CDP verified). GA property created and custom dimensions/metrics **registered** (2026-12-12). Dashboard: see "Dashboard" below.
 Update 2026-12-18: anonymous **player ID** plus per-game count metrics added (assets 20261218a, extension 1.1.0) for a per-player dashboard like Tic Tac Revenge's.
 
 ## Player ID (per-player dashboard)
@@ -55,8 +55,13 @@ Parameter values:
 Custom definitions only apply to data received **after** they are registered, so register any new parameter before publishing it.
 - Event-scoped dimensions (GA name → parameter): Platform → `platform` (added later on 2026-12-12), Game Mode → `mode`, Difficulty → `difficulty`, Player Side → `player_side`, Engine → `engine`, Theme → `theme`, Game Result → `result`, Abandon How → `how`, Difficulty Changed → `difficulty_changed`, Share Method → `method`.
 - Custom metrics: Game Moves → `moves` (standard), Player Moves → `player_moves` (standard), Games Played → `games_played` (standard; use Max, not Sum), Game Duration → `duration_sec` (seconds), AI Think Time → `ai_avg_ms` (milliseconds; use Average).
-- To register (2026-12-18, before the player-ID data counts): user-scoped dimension Player ID → `player_id`; standard metrics Games Started → `games_started`, Wins → `wins`, Losses → `losses`, Abandons → `abandons`.
+- Registered 2026-12-18: user-scoped dimension Player ID → `player_id`; standard metrics Games Started → `games_started`, Wins → `wins`, Losses → `losses`, Abandons → `abandons`.
 - `game_name` is sent but not registered (the property only holds this game).
 
 ## Test locally
 Open `http://localhost:8765/?analytics=debug`, play, and read `window.dataLayer` or the console. Verified 2026-12-12: start on human move (first and second side, vs Human), abandon on Restart and on pagehide (beacon), end on win, no report for a simulated win, theme_change, log_share.
+
+## Dashboard
+Data Studio report **"Chinese Checkers - Player Dashboard"** (nascentsoftware Google account, authuser=1): https://datastudio.google.com/reporting/d0da6743-6cf1-412d-b77d-5d7f1491d345 — a copy of the Tic Tac Revenge dashboard on data source "Chinese Checkers" (GA4 property 569267137), created 2026-12-18.
+- **Overview**: active users, games started, time per player, game length, moves per game, users over time, country, events, new vs returning, games by player side.
+- **Players**: table by Player ID (`player_id`) with Games Started, Wins, Losses, Abandons, duration, engagement; click a row to cross-filter the time series and Player Side table. Games before 2026-12-18 show Player ID "(not set)".
